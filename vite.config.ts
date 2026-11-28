@@ -65,10 +65,10 @@ function offlineLearning(): Plugin {
           /\.(?:css|js|woff2?)$/.test(name) &&
           !/(?:inference\.worker|capture-|muaalem|onnx|\/(?:DevLab|LegacyApp|NextPreview|MushafPreview|Studio)-)/i.test(name)
         )
-        const files = [...shellAssets, 'fonts/AmiriQuran-Regular.ttf', 'fonts/UthmanicHafs-V18.woff2'].sort()
+        const files = [...shellAssets, 'fonts/AmiriQuran-Regular.ttf', 'fonts/UthmanicHafs-V18.woff2', 'favicon.svg'].sort()
         const source = fs.readFileSync(path.resolve(__dirname, 'src/offline-learning.js'), 'utf8')
         const hash = createHash('sha256').update(source).update(JSON.stringify(files))
-        for (const name of files) if (name.startsWith('fonts/')) hash.update(fs.readFileSync(path.resolve(__dirname, 'public', name)))
+        for (const name of files) if (!name.startsWith('assets/')) hash.update(fs.readFileSync(path.resolve(__dirname, 'public', name)))
         const index = bundle['index.html']
         if (index?.type === 'asset') hash.update(index.source)
         const version = hash.digest('hex').slice(0, 16)

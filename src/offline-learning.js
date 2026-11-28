@@ -36,7 +36,8 @@ self.addEventListener('fetch', (event) => {
   event.respondWith((async () => {
     const cache = await caches.open(data ? chapters : shell)
     if (shellAsset || captureAsset) {
-      const saved = await cache.match(request)
+      // Precache requests and module requests can carry different Origin headers.
+      const saved = await cache.match(url.href, { ignoreVary: true })
       if (saved) return saved
       const fetched = await fetch(request)
       if (captureAsset && fetched.ok && /javascript/.test(fetched.headers.get('content-type') ?? '')) {
@@ -51,7 +52,7 @@ self.addEventListener('fetch', (event) => {
       }
       return response
     } catch {
-      return (await cache.match(navigation ? root : request)) || Response.error()
+      return (await cache.match(navigation ? root : url.href, { ignoreVary: true })) || Response.error()
     }
   })())
 })
