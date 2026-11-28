@@ -7,11 +7,30 @@ class TasmeeCapture extends AudioWorkletProcessor {
     this.used = 0
     this.pending = 0
     this.finished = false
-    this.port.onmessage = () => { this.pending-- }
+    this.port.onmessage = ({ data }) => {
+      if (data === 'flush') {
+        this.flushing = true
+        this.finished = true
+      } else if (data === 'ack') {
+        this.pending = Math.max(0, this.pending - 1)
+      }
+      this.flushTail()
+    }
+  }
+
+  flushTail() {
+    if (!this.flushing || this.pending >= 4) return
+    this.flushing = false
+    if (this.used > 0) {
+      const samples = this.buffer.subarray(0, this.used)
+      this.used = 0
+      this.port.postMessage({ samples }, [samples.buffer])
+    }
+    this.port.postMessage({ flushed: true })
   }
 
   process(inputs) {
-    if (this.finished) return false
+    if (this.finished) return this.flushing === true
     const channel = inputs[0]?.[0]
     if (!channel) return true
     for (let i = 0; i < channel.length; i++) {

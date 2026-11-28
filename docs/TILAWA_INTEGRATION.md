@@ -25,3 +25,7 @@ Both downloads matched Tilawa's published SHA-256 hashes. The SDK and ONNX Runti
 - Vite generates the lazy worker, reference and WASM assets for Vercel. An optional `VITE_TILAWA_ASSET_BASE` selects an approved mirror with the same layout. Verify delivery and microphone access on the Vercel branch preview before promotion.
 
 See [the performance and validation report](PERFORMANCE_REPORT.md).
+
+## Phase 3 learning integration
+
+Confirmed observations can suggest optional targeted practice. Reviewed, self-corrected, uncertain and dismissed observations are excluded from automatic targeting. Recall and mastery always require manual input. The audio worklet now forwards a final partial block on Stop before the worker finalizes the session. A bounded acknowledgement timeout reports incomplete capture. See [Phase 3 learning and revision](INTELLIGENT_HIFZ.md).

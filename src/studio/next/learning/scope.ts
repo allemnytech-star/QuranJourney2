@@ -57,7 +57,7 @@ export const scopeFromSeed = (seed: ScopeSeed): MemorizationScope => {
   return scopeOfJuz(seed.juz, 'mushaf')
 }
 
-export const scopeChunks = (s: MemorizationScope) => chunksOf(s.g0, s.g1)
+export const scopeChunks = (s: MemorizationScope, limit?: number) => chunksOf(s.g0, s.g1, limit)
 export const scopeSummary = (s: MemorizationScope) => {
   const [s0, a0] = fromGIndex(s.g0)
   const [s1, a1] = fromGIndex(s.g1)

@@ -13,6 +13,8 @@ import { useSession } from '../session'
 import { MISTAKE_AR, RETENTION_AR, SUGGESTED_INTERVALS, type RetentionState } from '../learning/contracts'
 import { guided, useGuided, type WeakRecord } from '../learning/store'
 import { useStartGuided } from './guided'
+import { isProduction } from '../../../lib/applicationMode'
+import { useRevision, revisionQueue } from '../learning/revision'
 import { Illustration } from '../illustrations'
 
 export function RetentionPanel() {
@@ -20,6 +22,8 @@ export function RetentionPanel() {
   const ses = useSession()
   const pd = derived(usePreview())
   const g = useGuided()
+  const ledger = useRevision()
+  const queue = revisionQueue(ledger)
   const start = useStartGuided()
   const { go } = useProto()
   const [msg, setMsg] = useState<string | null>(null)
@@ -28,21 +32,22 @@ export function RetentionPanel() {
     const out: { s: number; a: number; state: RetentionState }[] = []
     for (const [k, r] of Object.entries(ses.s.mem)) {
       const [s, a] = k.split(':').map(Number)
-      if (!surah(s)) continue
+      if (s < 1 || s > 114 || ledger[gIndex(s, a)]) continue
       const confirmed = r === 'mastered' || !!pd.mem[gIndex(s, a)]
       out.push({ s, a, state: r === 'shaky' || r === 'forgot' ? 'needs-review' : confirmed ? 'initial' : 'new' })
     }
+    if (isProduction) out.push(...Object.values(ledger))
     return out.sort((x, y) => x.s - y.s || x.a - y.a)
-  }, [ses.s.mem, pd.mem])
+  }, [ses.s.mem, pd.mem, ledger])
   const count = (st: RetentionState) => items.filter((x) => x.state === st).length
   const weak = items.filter((x) => x.state === 'needs-review')
   const openWeak = g.weak.filter((w) => !w.reviewed).length
   const states: { id: RetentionState; n: number | null }[] = [
     { id: 'new', n: count('new') },
-    { id: 'initial', n: count('initial') + Math.max(0, pd.memCount - items.filter((x) => x.state === 'initial').length) },
-    { id: 'consolidating', n: null },
-    { id: 'strong', n: null },
-    { id: 'established', n: null },
+    { id: 'initial', n: count('initial') + Math.max(0, pd.memCount - items.filter((x) => pd.mem[gIndex(x.s, x.a)]).length) },
+    { id: 'consolidating', n: isProduction ? count('consolidating') : null },
+    { id: 'strong', n: isProduction ? count('strong') : null },
+    { id: 'established', n: isProduction ? count('established') : null },
     { id: 'needs-review', n: count('needs-review') },
   ]
   return (
@@ -59,7 +64,12 @@ export function RetentionPanel() {
 
       <div className={`grid gap-3 ${desk ? 'grid-cols-3' : 'grid-cols-1'}`}>
         <Box title="مراجعات اليوم" icon="calendar">
-          <p className="text-[12.5px] text-muted" data-due>محرك المراجعة الذكية غير مفعّل بعد، فلا توجد مواعيد مستحقّة أو متأخّرة أو قادمة محسوبة. المراجعة اليدوية ومهام خططك متاحة أدناه.</p>
+          {isProduction ? <div className="space-y-2 text-[12.5px]" data-due>
+            <p>{toAr(queue.due.length)} مستحقة · {toAr(queue.overdue.length)} متأخرة · {toAr(queue.upcoming.length)} قادمة خلال أسبوع</p>
+            {queue.suggestReduceNew && <p>يمكنك تقليل الحفظ الجديد حتى تخفّ المراجعات.</p>}
+            {queue.due.slice(0, 8).map(({ s, a }) => <button key={gIndex(s, a)} type="button" className="press block min-h-9 w-full rounded-full bg-gold-soft px-3 text-start" onClick={() => setMsg(start('quick-review', undefined, { s, from: a, to: a }))}>راجع {surah(s).ar} · {toAr(a)}</button>)}
+            {queue.upcoming[0] && <p className="text-muted">المراجعة القادمة: {new Date(queue.upcoming[0].due).toLocaleString('ar', { dateStyle: 'medium', timeStyle: 'short' })}</p>}
+          </div> : <p className="text-[12.5px] text-muted" data-due>محرك المراجعة الذكية غير مفعّل بعد، فلا توجد مواعيد مستحقّة أو متأخّرة أو قادمة محسوبة. المراجعة اليدوية ومهام خططك متاحة أدناه.</p>}
         </Box>
         <Box title="حالة الحفظ" icon="layers">
           <ul className="space-y-1 text-[12.5px]">
@@ -71,7 +81,7 @@ export function RetentionPanel() {
         </Box>
         <Box title="فواصل المراجعة المقترحة" icon="clock">
           <ol className="flex flex-wrap gap-1 text-[11.5px]">{SUGGESTED_INTERVALS.map((i) => <li key={i.id} className="rounded-full bg-night/[.05] px-2 py-0.5">{i.ar}</li>)}</ol>
-          <p className="mt-2 text-[10.5px] leading-relaxed text-muted">قيم ابتدائية قابلة للتعديل، وليست صيغة مضمونة. سيعدّلها المحرك بحسب نتائج استرجاعك الفعلية.</p>
+          <p className="mt-2 text-[10.5px] leading-relaxed text-muted">قيم ابتدائية قابلة للتعديل، وليست صيغة مضمونة. {isProduction ? 'يتغيّر الموعد بحسب نتائج استرجاعك الفعلية.' : 'سيعدّلها المحرك بحسب نتائج استرجاعك الفعلية.'}</p>
         </Box>
       </div>
 
@@ -106,6 +116,8 @@ type Filter = 'open' | 'reviewed' | 'all'
 export function MistakeHistory() {
   const { production } = useProto()
   const g = useGuided()
+  const ledger = useRevision()
+  const queue = revisionQueue(ledger)
   const [src, setSrc] = useState<'self' | 'engine'>('self')
   const [f, setF] = useState<Filter>('open')
   const list = g.weak.filter((w) => (f === 'all' ? true : f === 'open' ? !w.reviewed : !!w.reviewed))
@@ -144,6 +156,8 @@ export function MistakeHistory() {
 }
 
 function WeakRow({ w, repeat }: { w: WeakRecord; repeat: number }) {
+  const start = useStartGuided()
+  const [message, setMessage] = useState<string | null>(null)
   const t = useAyahText(w.s, w.a)
   const ses = useSession()
   const { go } = useProto()
@@ -162,10 +176,11 @@ function WeakRow({ w, repeat }: { w: WeakRecord; repeat: number }) {
       ) : <div className="mt-2 h-5 w-3/4 animate-pulse rounded-full bg-night/[.06]" />}
       <div className="mt-2 flex flex-wrap gap-1.5 text-[11.5px]">
         <button type="button" onClick={() => (ses.setPassage({ s: w.s, from: w.a, to: w.a }), go('ayah'))} className="press h-7 rounded-full px-2.5 ring-1 ring-line">افتح الآية</button>
-        <button type="button" onClick={() => guided.start({ s: w.s, from: w.a, to: w.a }, 'minute') && go('guided')} className="press h-7 rounded-full px-2.5 ring-1 ring-line">أعد المحاولة</button>
+        <button type="button" onClick={() => setMessage(start('minute', 1, { s: w.s, from: w.a, to: w.a }))} className="press h-7 rounded-full px-2.5 ring-1 ring-line">أعد المحاولة</button>
         <button type="button" onClick={() => guided.reviewWeak(w.id)} className="press h-7 rounded-full px-2.5 ring-1 ring-line">{w.reviewed ? 'أعد كغير مُراجَع' : 'تمت مراجعته'}</button>
         <button type="button" onClick={() => guided.deleteWeak(w.id)} className="press h-7 rounded-full px-2.5 text-clay ring-1 ring-clay/30">احذف</button>
       </div>
+      {message && <p role="status" className="mt-1 text-xs">{message}</p>}
     </li>
   )
 }

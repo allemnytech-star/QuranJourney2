@@ -13,15 +13,19 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { Chrome, Head, Icon, toAr, useDevice, useProto } from '../core'
 import { chunksOf, actions as progress, usePreview, weekTasks } from '../progress'
 import { akey, passageAyat, useSession, type Passage } from '../session'
-import { firstLetter, fromGIndex, juzOf, pageOf, surah, words } from '../../../lib/quran'
+import { firstLetter, fromGIndex, gIndex, juzOf, pageOf, surah, words } from '../../../lib/quran'
 import { LoadState, TafsirSnippet, textSize, useAudio, useAyat, type Audio } from './ayah'
 import { ASSESS_AR, PREFERENCE_AR, PRESET_AR, type CardOutcome, type GuidedCard, type LearningPreference, type RecallOutcome, type SessionPreset } from '../learning/contracts'
-import { buildSequence, fitToMinutes, followUps, summarize } from '../learning/sequence'
-import { guided, useGuided, type GuidedSession } from '../learning/store'
+import { summarize } from '../learning/sequence'
+import { guided, sessionChunks, useGuided, type GuidedSession } from '../learning/store'
 import { Illustration } from '../illustrations'
 import { MemorizationSelector } from '../learning/selector'
-import { scopeChunks, scopeOfCanonical, scopeSummary } from '../learning/scope'
+import { scopeOfCanonical, scopeSummary } from '../learning/scope'
 import { GuidedMushafView } from './guidedMushaf'
+import { isProduction } from '../../../lib/applicationMode'
+import { getRevision, revisionQueue } from '../learning/revision'
+import { sessionSequence } from '../learning/adaptive'
+import { RecallAssessment } from '../learning/RecallAssessment'
 
 const TYPE_AR: Record<GuidedCard['type'], { ar: string; icon: string; goal: string }> = {
   intro: { ar: 'تمهيد', icon: 'book', goal: 'تعرّف على المقطع' },
@@ -44,7 +48,31 @@ export function useStartGuided() {
   const ses = useSession()
   const g = useGuided()
   const { go } = useProto()
-  return (preset: SessionPreset, minutes: number | null = g.profile.minutes): string | null => {
+  return (preset: SessionPreset, minutes: number | null = g.profile.minutes, selected?: Passage): string | null => {
+    if (isProduction && g.session && !g.session.finishedAt) {
+      if (selected && !window.confirm('توجد جلسة غير مكتملة. هل تريد حفظها للعودة إليها وبدء جلسة أخرى؟')) return 'بقيت جلستك السابقة متاحة.'
+      if (!selected) { go(g.session.experience === 'free' ? 'ayah' : 'guided'); return null }
+    }
+    if (selected) {
+      if (!guided.start(selected, preset, minutes)) return 'تعذّر بدء الجلسة لهذا المقطع.'
+      go('guided')
+      return null
+    }
+    const todayTasks = weekTasks(st).find((d) => d.today)?.tasks ?? []
+    if (isProduction && (preset === 'daily' || preset === 'quick-review' || preset === 'minute')) {
+      const due = revisionQueue(getRevision()).due
+      const planned = todayTasks.find((t) => t.activity === 'revision' && t.state === 'open' && t.g0 !== null && t.g1 !== null)
+      const row = due.find((r) => {
+        const id = gIndex(r.s, r.a)
+        return !planned || id < planned.g0! || id > planned.g1!
+      })
+      if (row || planned && preset === 'daily') {
+        const scope = row ? scopeOfAyat(row.s, row.a, row.a) : scopeOfCanonical(planned!.g0!, planned!.g1!, 'مراجعة اليوم', 'plan')
+        if (!guided.startScope(scope, preset === 'minute' ? 'minute' : 'quick-review', minutes)) return 'تعذّر بدء مراجعة اليوم.'
+        go('guided')
+        return null
+      }
+    }
     const p = ses.s.passage
     let target: Passage | null = null
     if (preset === 'daily') {
@@ -174,7 +202,7 @@ function GuidedStart({ last }: { last: GuidedSession | null }) {
 }
 
 function LastSummary({ s }: { s: GuidedSession }) {
-  const seq = followUps(fitToMinutes(buildSequence(s.passage, s.preference, s.preset), s.minutes), s.done)
+  const seq = sessionSequence(s)
   const sum = summarize(seq, s.done)
   return (
     <div className="mb-5 flex items-center gap-3 rounded-[20px] bg-leaf/[.08] p-4 text-[13px]" data-last-summary>
@@ -190,9 +218,9 @@ function GuidedRun({ gs }: { gs: GuidedSession }) {
   const desk = useDevice() === 'desktop'
   const { go } = useProto()
   const p = gs.passage
-  const chunks = scopeChunks(gs.scope)
+  const chunks = sessionChunks(gs)
   const scope = scopeSummary(gs.scope)
-  const seq = useMemo(() => followUps(fitToMinutes(buildSequence(p, gs.preference, gs.preset), gs.minutes), gs.done), [p, gs.preference, gs.preset, gs.minutes, gs.done])
+  const seq = useMemo(() => sessionSequence(gs), [gs])
   const idx = Math.min(gs.idx, seq.length - 1)
   const text = useAyat(p)
   const audio = useAudio(p.s)
@@ -233,7 +261,7 @@ function GuidedRun({ gs }: { gs: GuidedSession }) {
     guided.setIdx(n)
     jump(n, true)
   }
-  const record = (c: GuidedCard, o: Omit<CardOutcome, 'at'>) => guided.record(c.id, o)
+  const record = (c: GuidedCard, o: Omit<CardOutcome, 'at'>) => guided.assessCard(c, o)
   const skip = (c: GuidedCard) => (record(c, { status: 'skipped' }), move(idx + 1))
   const pause = () => (audio.stop(), guided.pause(), go('home'))
 
@@ -257,11 +285,14 @@ function GuidedRun({ gs }: { gs: GuidedSession }) {
         <div className="mt-4">
           {text.status !== 'ready' && c.type !== 'intro' ? (
             <LoadState status={text.status} retry={text.retry} />
-          ) : gs.presentation === 'mushaf' ? (
-            <div>
-              <GuidedMushafView s={c.s} a={c.from} />
-              <button type="button" onClick={() => guided.setPresentation('focus')} className="press mt-3 h-10 w-full rounded-full bg-gold-soft text-[12.5px] font-semibold">أكمل نشاط «{TYPE_AR[c.type].ar}» في وضع الآية</button>
-            </div>
+          ) : gs.presentation === 'mushaf' && c.type !== 'complete' ? (
+            i === idx ? (
+              <div>
+                <GuidedMushafView key={c.id} s={c.s} a={c.from} card={c} />
+                {c.type === 'recall' && gs.done[c.id]?.recall ? <Primary onClick={() => move(i + 1)}>التالي</Primary> :
+                  <button type="button" onClick={() => guided.setPresentation('focus')} className="press mt-3 h-10 w-full rounded-full bg-gold-soft text-[12.5px] font-semibold">وضع الآية · {TYPE_AR[c.type].ar}</button>}
+              </div>
+            ) : null
           ) : (
             <CardBody c={c} gs={gs} seq={seq} ayah={ayah} hafs={text.hafs} audio={audio} active={i === idx} onRecord={(o) => record(c, o)} onNext={() => move(i + 1)} />
           )}
@@ -441,8 +472,9 @@ function CardBody(props: BodyProps) {
   void audio
 }
 
-function ListenBody({ c, ayah, hafs, audio, onRecord, onNext }: BodyProps) {
-  const [reps, setReps] = useState(3)
+function ListenBody({ c, gs, ayah, hafs, audio, onRecord, onNext }: BodyProps) {
+  const recent = gs.done['recall:' + c.s + ':' + c.from + '-' + c.from]?.recall
+  const [reps, setReps] = useState(recent === 'unable' ? 4 : gs.adaptive ? 2 : 3)
   const playing = audio.a === c.from
   return (
     <div>
@@ -477,13 +509,14 @@ function RecallBody({ c, gs, ayah, hafs, onRecord, onNext }: BodyProps) {
   const focus = useMemo(() => {
     if (c.type !== 'weak') return null
     const prev = Object.entries(gs.done).filter(([id, o]) => id.startsWith(`recall`) && id.includes(`:${c.s}:${c.from}`) && o.revealed?.length)
-    return new Set(prev.flatMap(([, o]) => o.revealed!))
-  }, [c, gs.done])
-  const [mode, setMode] = useState<Mode>(c.id.startsWith('recall2') ? 'hidden' : 'partial')
+    return new Set([...(gs.adaptive?.weak[gIndex(c.s, c.from)] ?? []), ...prev.flatMap(([, o]) => o.revealed!)].filter((w) => w >= 0 && w < ws.length))
+  }, [c, gs.adaptive, gs.done, ws.length])
+  const [mode, setMode] = useState<Mode>(c.id.startsWith('recall2') || gs.adaptive ? 'hidden' : 'partial')
   const [lvl, setLvl] = useState<Record<number, 1 | 2>>({})
   const [assessed, setAssessed] = useState<RecallOutcome | null>(gs.done[c.id]?.recall ?? null)
   const hidden = (i: number) => (focus ? focus.has(i) || (focus.size === 0 && mode !== 'visible') : mode === 'visible' ? false : mode === 'partial' ? (i * 7) % 10 < 5 : true)
-  const hints = Object.keys(lvl).length
+  const [looked, setLooked] = useState(false)
+  const hints = Object.keys(lvl).length + Number(looked)
   const tap = (i: number) => setLvl((x) => ({ ...x, [i]: x[i] ? 2 : 1 }))
   const revealNext = () => {
     const i = ws.findIndex((_, j) => hidden(j) && lvl[j] !== 2)
@@ -500,7 +533,7 @@ function RecallBody({ c, gs, ayah, hafs, onRecord, onNext }: BodyProps) {
       {!focus && (
         <div role="radiogroup" aria-label="إظهار النص" className="mb-3 inline-flex rounded-full bg-night/[.06] p-1 text-[12px]">
           {(Object.keys(MODE_AR) as Mode[]).map((m) => (
-            <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => (setMode(m), setLvl({}))} className={`press h-8 rounded-full px-3 ${mode === m ? 'bg-card font-semibold shadow-[0_1px_3px_rgba(0,0,0,.12)]' : 'text-muted'}`}>{MODE_AR[m]}</button>
+            <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => (setMode(m), setLvl({}), setLooked(looked || m !== 'hidden'))} className={`press h-8 rounded-full px-3 ${mode === m ? 'bg-card font-semibold shadow-[0_1px_3px_rgba(0,0,0,.12)]' : 'text-muted'}`}>{MODE_AR[m]}</button>
           ))}
         </div>
       )}
@@ -526,28 +559,16 @@ function RecallBody({ c, gs, ayah, hafs, onRecord, onNext }: BodyProps) {
         <button type="button" onClick={() => setLvl({})} className="press h-9 rounded-full px-3.5 ring-1 ring-line">أعد المحاولة</button>
         <span className="text-muted">اضغط كلمة مخفية: أول حرف، ثم الكلمة · تلميحات مستخدمة: {toAr(hints)}</span>
       </div>
-      <Assess value={assessed} onPick={assess} />
+      <RecallAssessment value={assessed} onPick={assess} />
       {assessed && <Primary onClick={onNext}>التالي</Primary>}
     </div>
   )
 }
 
-function Assess({ value, onPick }: { value: RecallOutcome | null; onPick: (r: RecallOutcome) => void }) {
-  return (
-    <div className="mt-4">
-      <p className="mb-2 text-[12.5px] text-muted">كيف كان استرجاعك؟ تقييمك وحده يحدّد ما يُسجَّل؛ لا يُحتسب حفظًا بعد.</p>
-      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="تقييم الاسترجاع">
-        {(Object.keys(ASSESS_AR) as RecallOutcome[]).map((k) => (
-          <button key={k} type="button" role="radio" aria-checked={value === k} onClick={() => onPick(k)} className={`press rounded-2xl py-2.5 text-[12.5px] font-semibold ${k === 'independent' ? 'bg-leaf/12 text-leaf' : k === 'unable' ? 'bg-night/[.06]' : 'bg-gold-soft/70'} ${value === k ? 'ring-2 ring-night/40' : ''}`} data-assess={k}>{ASSESS_AR[k]}</button>
-        ))}
-      </div>
-    </div>
-  )
-}
 
-/** Several ayat from memory (cumulative group or full passage): each ayah hidden, revealable and retryable. */
 function MultiRecall({ c, gs, ayah, hafs, onRecord, onNext }: BodyProps) {
-  const ayat = Array.from({ length: c.to - c.from + 1 }, (_, i) => c.from + i)
+  const [start, setStart] = useState(c.from)
+  const ayat = Array.from({ length: c.to - start + 1 }, (_, i) => start + i)
   const [st, setSt] = useState<Record<number, 'hint' | 'shown'>>({})
   const [assessed, setAssessed] = useState<RecallOutcome | null>(gs.done[c.id]?.recall ?? null)
   const hints = Object.keys(st).length
@@ -576,8 +597,16 @@ function MultiRecall({ c, gs, ayah, hafs, onRecord, onNext }: BodyProps) {
           )
         })}
       </ol>
+      {gs.adaptive && c.type === 'recite' && c.to > c.from && <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" className="press h-9 rounded-full px-3 text-sm ring-1 ring-line" onClick={() => {
+          const range = c.to - c.from
+          const next = c.from + 1 + Math.floor(Math.random() * range)
+          setStart(next); setSt({})
+        }}>جرّب البدء من آية أخرى</button>
+        {start !== c.from && <button type="button" className="press h-9 rounded-full px-3 text-sm ring-1 ring-line" onClick={() => { setStart(c.from); setSt({}) }}>ارجع إلى بداية المقطع</button>}
+      </div>}
       {c.type === 'recite' && <TasmeeLink className="mt-3" scope={scopeOfAyat(c.s, c.from, c.to)}>سمّع هذا المقطع</TasmeeLink>}
-      <Assess value={assessed} onPick={(r) => (setAssessed(r), onRecord({ status: 'done', recall: r, hintsUsed: hints }))} />
+      <RecallAssessment value={assessed} onPick={(r) => (setAssessed(r), onRecord({ status: 'done', recall: r, hintsUsed: hints }))} />
       {assessed && <Primary onClick={onNext}>التالي</Primary>}
     </div>
   )
@@ -604,7 +633,7 @@ function ConnectBody({ c, gs, ayah, hafs, onRecord, onNext }: BodyProps) {
         {show < 2 && <button type="button" onClick={() => setShow((s) => (s + 1) as 1 | 2)} className="press h-9 rounded-full px-3.5 ring-1 ring-line">{show === 0 ? 'أول كلمة' : 'أظهر البداية'}</button>}
         {show > 0 && <button type="button" onClick={() => setShow(0)} className="press h-9 rounded-full px-3.5 ring-1 ring-line">أخفِ</button>}
       </div>
-      <Assess value={assessed} onPick={(r) => (setAssessed(r), onRecord({ status: 'done', recall: r, hintsUsed: show }))} />
+      <RecallAssessment value={assessed} onPick={(r) => (setAssessed(r), onRecord({ status: 'done', recall: r, hintsUsed: show }))} />
       {assessed && <Primary onClick={onNext}>التالي</Primary>}
     </div>
   )
@@ -637,7 +666,7 @@ function Completion({ gs, seq }: { gs: GuidedSession; seq: GuidedCard[] }) {
   const ses = useSession()
   const sum = summarize(seq, gs.done)
   const p = gs.passage
-  const chunks = scopeChunks(gs.scope)
+  const chunks = sessionChunks(gs)
   const hasNext = gs.segmentIndex < chunks.length - 1
   const confirmed = (a: number) => ses.s.mem[akey(p.s, a)] === 'mastered'
   const assessed = [...sum.independent, ...sum.hints, ...sum.needs].sort((x, y) => x - y)

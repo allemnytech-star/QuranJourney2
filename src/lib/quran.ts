@@ -1,5 +1,6 @@
 import index from '../data/surahs.json'
 import meta from '../data/quran-meta.json'
+import { isProduction } from './applicationMode'
 
 // Verified text: Tanzil Uthmani 1.1 (CC BY 3.0), split per surah into
 // public/quran/{n}.json. Never edited, never generated.
@@ -9,15 +10,27 @@ export const BISMILLAH = index.bismillah
 export const QURAN_SOURCE = index.source
 export const surah = (n: number) => SURAHS[n - 1]
 
+async function fetchChapter(dir: 'quran' | 'quran-hafs', n: number): Promise<string[]> {
+  const path = `${import.meta.env.BASE_URL}${dir}/${n}.json`
+  const response = await fetch(path)
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  // Keep a successfully loaded chapter even if the first page rendered before worker activation.
+  if (import.meta.env.PROD && isProduction && typeof navigator !== 'undefined' && 'serviceWorker' in navigator &&
+      !navigator.serviceWorker.controller && 'caches' in globalThis && Number.isInteger(n) && n >= 1 && n <= 114 &&
+      response.headers.get('content-type')?.includes('json')) {
+    const base = new URL(import.meta.env.BASE_URL, location.href)
+    if (base.origin === location.origin) {
+      const copy = response.clone()
+      void caches.open('qj-offline-learning:' + base.pathname + ':chapters-v1').then((cache) => cache.put(path, copy)).catch(() => {})
+    }
+  }
+  return (await response.json() as { ayat: string[] }).ayat
+}
+
 const cache = new Map<number, Promise<string[]>>()
 export function loadSurah(n: number): Promise<string[]> {
   if (!cache.has(n)) {
-    const p = fetch(`${import.meta.env.BASE_URL}quran/${n}.json`)
-      .then((r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`)
-        return r.json()
-      })
-      .then((d: { ayat: string[] }) => d.ayat)
+    const p = fetchChapter('quran', n)
     p.catch(() => cache.delete(n))
     cache.set(n, p)
   }
@@ -28,12 +41,7 @@ export function loadSurah(n: number): Promise<string[]> {
 const hafsCache = new Map<number, Promise<string[]>>()
 export function loadHafs(n: number): Promise<string[]> {
   if (!hafsCache.has(n)) {
-    const p = fetch(`${import.meta.env.BASE_URL}quran-hafs/${n}.json`)
-      .then((r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`)
-        return r.json()
-      })
-      .then((d: { ayat: string[] }) => d.ayat)
+    const p = fetchChapter('quran-hafs', n)
     p.catch(() => hafsCache.delete(n))
     hafsCache.set(n, p)
   }
