@@ -13,7 +13,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { Chrome, Head, Icon, toAr, useDevice, useProto } from '../core'
 import { chunksOf, actions as progress, usePreview, weekTasks } from '../progress'
 import { akey, passageAyat, useSession, type Passage } from '../session'
-import { firstLetter, fromGIndex, gIndex, juzOf, pageOf, surah, words } from '../../../lib/quran'
+import { firstLetter, fromGIndex, gIndex, juzOf, loadHafs, BISMILLAH_HAFS, pageOf, surah, words } from '../../../lib/quran'
 import { LoadState, TafsirSnippet, textSize, useAudio, useAyat, type Audio } from './ayah'
 import { ASSESS_AR, PREFERENCE_AR, PRESET_AR, type CardOutcome, type GuidedCard, type LearningPreference, type RecallOutcome, type SessionPreset } from '../learning/contracts'
 import { summarize } from '../learning/sequence'
@@ -23,7 +23,7 @@ import { MemorizationSelector } from '../learning/selector'
 import { scopeOfCanonical, scopeSummary } from '../learning/scope'
 import { GuidedMushafView } from './guidedMushaf'
 import { isProduction } from '../../../lib/applicationMode'
-import { getRevision, revisionQueue } from '../learning/revision'
+import { getRevision, revisionQueue, useRevision } from '../learning/revision'
 import { sessionSequence } from '../learning/adaptive'
 import { RecallAssessment } from '../learning/RecallAssessment'
 
@@ -667,7 +667,11 @@ function Completion({ gs, seq }: { gs: GuidedSession; seq: GuidedCard[] }) {
   const sum = summarize(seq, gs.done)
   const p = gs.passage
   const chunks = sessionChunks(gs)
-  const hasNext = gs.segmentIndex < chunks.length - 1
+  const upcoming = chunks[gs.segmentIndex + 1]
+  const hasNext = Boolean(upcoming)
+  const crossSurah = isProduction && upcoming && upcoming.s !== p.s && gIndex(upcoming.s, upcoming.from) === gIndex(p.s, p.to) + 1
+  const ledger = useRevision()
+  const due = Object.values(ledger).filter((row) => row.s === p.s && row.a >= p.from && row.a <= p.to).reduce((earliest, row) => Math.min(earliest, row.due), Infinity)
   const confirmed = (a: number) => ses.s.mem[akey(p.s, a)] === 'mastered'
   const assessed = [...sum.independent, ...sum.hints, ...sum.needs].sort((x, y) => x - y)
   const line = (label: string, list: number[], tone: string) => (
@@ -700,7 +704,12 @@ function Completion({ gs, seq }: { gs: GuidedSession; seq: GuidedCard[] }) {
           </div>
         )}
       </div>
-      <p className="mt-3 rounded-[16px] bg-night/[.04] px-3 py-2 text-[12px] text-muted">موعد المراجعة القادمة: يحدّده محرك المراجعة الذكية عند تفعيله. لم يُجدول أي موعد بعد.</p>
+      {crossSurah && <SurahTransition key={p.s} from={p} to={upcoming} />}
+      <p className="mt-3 rounded-[16px] bg-night/[.04] px-3 py-2 text-[12px] text-muted">
+        {isProduction ? Number.isFinite(due) ? 'المراجعة القادمة · ' + new Date(due).toLocaleString('ar', { dateStyle: 'short', timeStyle: 'short' })
+          : 'قيّم استرجاعك لجدولة مراجعة هذا المقطع.'
+          : 'موعد المراجعة القادمة: يحدّده محرك المراجعة الذكية عند تفعيله. لم يُجدول أي موعد بعد.'}
+      </p>
       <div className="mt-4 grid grid-cols-2 gap-2">
         {hasNext ? (
           <button type="button" onClick={() => guided.setSegment(gs.segmentIndex + 1, true)} className="press h-12 rounded-full bg-night text-[13.5px] font-semibold text-parchment" data-next-segment>احفظ المقطع التالي · {toAr(gs.segmentIndex + 2)}/{toAr(chunks.length)}</button>
@@ -711,4 +720,26 @@ function Completion({ gs, seq }: { gs: GuidedSession; seq: GuidedCard[] }) {
       </div>
     </div>
   )
+}
+
+function SurahTransition({ from, to }: { from: Passage; to: Passage }) {
+  const [opening, setOpening] = useState<string>()
+  const [unavailable, setUnavailable] = useState(false)
+  const reveal = () => {
+    setUnavailable(false)
+    void loadHafs(to.s).then((ayat) => {
+      const text = ayat[to.from - 1]
+      if (text) setOpening(text)
+      else setUnavailable(true)
+    }, () => setUnavailable(true))
+  }
+  return <section className="mt-3 rounded-2xl bg-card p-3 ring-1 ring-line" data-surah-transition>
+    <p className="text-sm font-semibold">من ختام {surah(from.s).ar} إلى بداية {surah(to.s).ar}</p>
+    <p className="mt-1 text-xs text-muted">{to.s === 9 ? 'تبدأ سورة التوبة دون بسملة.' : 'البسملة تُعرض منفصلة عن أول آية.'}</p>
+    {opening ? <>
+      {to.s !== 9 && <p className="mf-text mt-2 text-lg">{BISMILLAH_HAFS}</p>}
+      <p className="mf-text mt-1 text-xl">{opening}</p>
+    </> : <button type="button" onClick={reveal} className="press mt-2 min-h-11 rounded-full bg-gold-soft px-3 text-sm">استرجع المطلع ثم أظهره</button>}
+    {unavailable && <p role="status" className="text-xs text-muted">تعذّر تحميل مطلع السورة. يمكنك إعادة المحاولة.</p>}
+  </section>
 }

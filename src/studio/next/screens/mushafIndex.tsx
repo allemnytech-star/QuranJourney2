@@ -45,7 +45,7 @@ export function MushafIndex({ pg, onOpen, onMemorize }: { pg: number; onOpen: (p
       <div className={desk ? 'mx-auto max-w-[1000px] px-8 py-8' : 'px-5 pt-4'}>
         <Head
           title="المصحف الرقمي"
-          sub="١١٤ سورة · ٣٠ جزءًا · ٦٠٤ صفحات — اختر سورة أو جزءًا لتبدأ القراءة من موضعه."
+          sub="تخطيط متدفّق · ٦٠٤ صفحات مرقّمة · اختر سورة أو جزءًا للقراءة."
           action={
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" onClick={() => onMemorize({ kind: 'page', page: pg })} className="press flex h-11 shrink-0 items-center gap-2 rounded-full bg-gold px-4 text-[13px] font-semibold text-white" data-index-memorize>

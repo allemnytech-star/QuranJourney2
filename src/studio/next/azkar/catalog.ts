@@ -42,6 +42,7 @@ const D = data as unknown as { items: HisnItem[]; chapters: Record<string, strin
 export const SOURCE = D.source
 export const CHAPTERS = D.chapters
 export const HISN: HisnItem[] = D.items
+export const HISN_AVAILABLE = HISN.length > 0
 /**
  * Book lines the extraction could not match to the cross-check source (e.g. the opening /
  * context line of chapter 27). They are kept OUT of the counted items, with no repeat

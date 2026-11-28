@@ -51,9 +51,10 @@ export function Welcome() {
     ),
     goal: (
       <Q t="ما هدفك الأهم الآن؟">
-        {opt(g.profile.goal === 'hifz', 'حفظ جديد', null, () => set({ goal: 'hifz' }))}
-        {opt(g.profile.goal === 'retention', 'تثبيت ما أحفظه', null, () => set({ goal: 'retention', preference: 'retention' }))}
-        {opt(g.profile.goal === 'understanding', 'الفهم والتدبّر مع الحفظ', null, () => set({ goal: 'understanding', preference: 'tadabbur' }))}
+        {opt(g.profile.goal === 'reading', 'تعلّم القراءة', null, () => set({ goal: 'reading' }))}
+        {opt(g.profile.goal === 'hifz', 'حفظ القرآن', null, () => set({ goal: 'hifz' }))}
+        {opt(g.profile.goal === 'retention', 'تثبيت المحفوظ', null, () => set({ goal: 'retention', preference: 'retention' }))}
+        {opt(g.profile.goal === 'understanding', 'القراءة والتدبّر', null, () => set({ goal: 'understanding', preference: 'tadabbur' }))}
       </Q>
     ),
     time: (

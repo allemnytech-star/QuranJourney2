@@ -39,3 +39,19 @@ On desktop Chrome at a 390 × 844 viewport, opening the home page fetched no inf
 - Physical older Android and Galaxy J8-class devices need sustained sessions, download/storage pressure, memory and warmup checks, and cleanup checks. Physical iOS browsers and real microphone audio also need validation.
 - An initialized worker ran offline. A cold offline shell after a browser restart, offline Tafsir, and reference audio availability are outside the verified coverage.
 - Run `tsc --noEmit`, the Vite build, `preview.test.mjs`, `render.smoke.mjs`, and `tilawa.test.mjs` from the repository. The original S5 source generator needs historical Git object 59c6301. The migration fixture covers its safety invariant independently.
+
+## Phase 4 browser validation
+
+The historical performance figures above are separate. The Phase 4 sustained test used desktop Chromium and the upstream Yasin 36:1–5 WAV loop as microphone input. The known Lite weights were supplied as a local test response. This is fixture playback on desktop WASM, with no mobile RAM or clinical accuracy measurement. The initial Phase 3 replay passed at the one-minute target on this host, with 59.23 s reported and first mapped tracking after 8.24 s.
+
+| Lite target | Captured and acknowledged | First mapped tracking | Worker compute | Peak queued packets | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 1 minute | 59.37 s | 7.85 s | 39.66 s | 3 | Complete |
+| 3 minutes | 178.71 s | 8.96 s | 138.69 s | 11 | Complete |
+| 5 minutes | 182.40 s | 9.22 s | 165.76 s | 12 | Capacity stop. Partial report preserved all five mapped ayahs |
+
+The capture started after permission/setup, so target wall time differs from captured media time. No unacknowledged samples remained in those admitted prefixes. The measured cutoff quantum discarded zero audio in this run. Audio after the cutoff was not captured. Tracks stopped on all three runs. Worker compute includes streaming inference and end-of-take inference but excludes mapping/fetch and queue wait. The sustained test used a readable nonminified production build. Local Lite preparation was 18.60 s there. The saturation regression also injects a rejected worklet quantum and checks byte-for-byte preservation of the preceding ordered samples. No ten-minute or physical-device timing is claimed.
+
+A new tab with Chrome networking disabled opened Tasmee from the offline shell. An initialized online take had previously warmed the same origin, but the new tab started its own inference worker. The cached Lite model initialized in 12.45 s and produced a mapped Yasin position in 10.76 s. It acknowledged all 10.50 s of admitted capture and released the tracks. Previously unavailable chapters could not be fetched offline, so free recitation can map only where the corresponding Hafs text is available. The online preparation in that minified build took 16.55 s with local test weights. Browser restart and mobile memory remain unmeasured.
+
+A separate Full browser take prepared in 19.02 s from its local test weights. First mapped tracking took 10.21 s. The 18 s target admitted and acknowledged 17.61 s, used 13.12 s of worker compute, peaked at two queued packets and released the microphone. This short take is insufficient to compare sustained reliability or model quality.

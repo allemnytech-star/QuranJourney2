@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { I } from '../kit'
 import { PAGES, RECITERS } from '../../lib/quran'
 import { IconBtn, ModeSwitch, SettingsPanel, type Mode, type Tone } from './desktop'
-import { ACTS, ActionToast, TafsirPanel, useAyahActions, type ActId, type AyahBookmarks } from './actions'
+import { ACTS, PRIMARY_ACTIONS, MoreAyahActions, ActionToast, TafsirPanel, useAyahActions, type ActId, type AyahBookmarks, type AyahExtras } from './actions'
 import { MushafPage, PageError, PageSkeleton, SURAHS, TOTAL_PAGES, clampPage, juzName, quranFont, surahName, toAr, useFocus, usePageState, type Go, type Marks, type NavFocus, type PageData } from './page'
 import { NavPanel } from './nav'
 
@@ -96,14 +96,33 @@ function MiniPlayer({ at, live = false }: { at: string; live?: boolean }) {
 }
 
 export function Sheet({ title, children, h, onClose }: { title: string; children: ReactNode; h?: number; onClose?: () => void }) {
+  const dialog = useRef<HTMLDivElement>(null)
+  const interactive = Boolean(onClose)
+  useEffect(() => {
+    if (!interactive) return
+    const prior = document.activeElement
+    dialog.current?.querySelector<HTMLElement>('button')?.focus()
+    return () => { if (prior instanceof HTMLElement && prior.isConnected) prior.focus() }
+  }, [interactive])
   return (
     <>
       <div className="absolute inset-0 z-40 bg-black/30" onClick={onClose} />
-      <div className="absolute inset-x-0 bottom-0 z-40 rounded-t-[30px] bg-(--ui-card) px-5 pb-10 pt-2.5 shadow-[0_-20px_50px_-20px_rgba(0,0,0,.4)]" style={{ height: h }}>
+      <div ref={dialog} role={interactive ? 'dialog' : undefined} aria-modal={interactive || undefined} aria-label={interactive ? title : undefined}
+        onKeyDown={(event) => {
+          if (!interactive) return
+          if (event.key === 'Escape') { event.stopPropagation(); onClose?.(); return }
+          if (event.key !== 'Tab') return
+          const controls = [...(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), [href], select, input, textarea, summary') ?? [])]
+            .filter((node) => node.getClientRects().length > 0)
+          const first = controls[0], last = controls[controls.length - 1]
+          if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
+          if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
+        }}
+        className="absolute inset-x-0 bottom-0 z-40 max-h-[94%] overflow-y-auto overscroll-contain rounded-t-[30px] bg-(--ui-card) px-5 pb-10 pt-2.5 shadow-[0_-20px_50px_-20px_rgba(0,0,0,.4)]" style={{ height: h }}>
         <span className="mx-auto mb-3 block h-[5px] w-10 rounded-full bg-(--ui-ink)/15" />
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-[17px] font-semibold">{title}</h3>
-          <button type="button" onClick={onClose} aria-label="إغلاق" className="flex h-8 w-8 items-center justify-center rounded-full bg-(--ui-ink)/[.06] text-(--ui-muted)">
+          <button type="button" onClick={onClose} aria-label="إغلاق" className="flex h-11 w-11 items-center justify-center rounded-full bg-(--ui-ink)/[.06] text-(--ui-muted)">
             <I n="x" s={15} />
           </button>
         </div>
@@ -122,20 +141,21 @@ export function NavSheet({ pg, d, onGo, onClose }: { pg: number; d: PageData | n
 }
 
 /** Without `onAct` the actions are a static illustration (design-state boards); with it each one is live. */
-export function AyahSheet({ s, a, text, hafs = true, onClose, onAct, label }: { s: number; a: number; text: string; hafs?: boolean; onClose?: () => void; onAct?: (act: ActId) => void; label?: (act: ActId) => string }) {
+export function AyahSheet({ s, a, text, hafs = true, onClose, onAct, label, more }: { s: number; a: number; text: string; hafs?: boolean; onClose?: () => void; onAct?: (act: ActId) => void; label?: (act: ActId) => string; more?: boolean }) {
   return (
     <Sheet title={`${surahName(s)} · الآية ${toAr(a)}`} onClose={onClose}>
       <p className="mp-paper mp-text rounded-[18px] px-5 py-4 text-[21px]" style={{ lineHeight: 2, textAlignLast: 'center', fontFamily: quranFont({ hafs }) }}>
         {text} <span className="mp-num">{toAr(a)}</span>
       </p>
       <div className="mt-4 grid grid-cols-3 gap-2">
-        {ACTS.map((x) => (
+        {(more ? PRIMARY_ACTIONS : ACTS).map((x) => (
           <button key={x.id} type="button" onClick={onAct && (() => onAct(x.id))} aria-disabled={!onAct} title={onAct ? undefined : 'عرض توضيحي'} className="mp-press flex flex-col items-center gap-1.5 rounded-[18px] bg-(--ui-ink)/[.04] py-3.5 text-[12.5px]">
             <I n={x.id === 'play' && label?.(x.id) === 'إيقاف' ? 'pause' : x.n} s={20} className="text-(--accent)" />
             {label ? label(x.id) : x.l}
           </button>
         ))}
       </div>
+      {more && onAct && <MoreAyahActions onAct={onAct} label={label} />}
     </Sheet>
   )
 }
@@ -151,11 +171,12 @@ type Drive = {
   /** Shared ayah focus from the host (applied once while fresh). */
   focus?: NavFocus | null
   bookmarks?: AyahBookmarks
+  extras?: AyahExtras
   onRecite?: (s: number, a: number) => void
   onMemorize?: (s: number, a: number) => void
 }
 
-export function MobileReader({ pg, view, tone, setTone, label, bare, auto, onView, onGo, onBack, focus = null, onRecite, onMemorize, bookmarks }: { pg: number; view: MobileView; tone: Tone; setTone: (t: Tone) => void; label: string } & Drive) {
+export function MobileReader({ pg, view, tone, setTone, label, bare, auto, onView, onGo, onBack, focus = null, onRecite, onMemorize, bookmarks, extras }: { pg: number; view: MobileView; tone: Tone; setTone: (t: Tone) => void; label: string } & Drive) {
   const page = usePageState(pg)
   const d = page.d
   const [mode, setMode] = useState<Mode>('mushaf')
@@ -163,7 +184,7 @@ export function MobileReader({ pg, view, tone, setTone, label, bare, auto, onVie
   const [tap, setTap] = useState<{ s: number; a: number } | null>(null)
   const area = useRef<HTMLDivElement>(null)
   const flash = useFocus(area, d, focus)
-  const acts = useAyahActions(onRecite, onMemorize, bookmarks)
+  const acts = useAyahActions(onRecite, onMemorize, bookmarks, extras)
   const live = !!onView // host-driven: actions and audio are real
   const goTo: Go | undefined = onGo && ((n, f) => (setTap(null), onGo(clampPage(n), f), onView?.('reading')))
   useEffect(() => setTap(null), [pg])
@@ -212,19 +233,19 @@ export function MobileReader({ pg, view, tone, setTone, label, bare, auto, onVie
       {view === 'immersive' && <span className="mp-glass pointer-events-none absolute bottom-6 left-1/2 z-30 -translate-x-1/2 rounded-full px-3.5 py-1.5 text-[11.5px] text-(--ui-muted)">اضغط على الصفحة لإظهار الأدوات</span>}
       {view === 'nav' && <NavSheet pg={pg} d={d} onGo={goTo} onClose={close} />}
       {view === 'ayah' && pickS && pick && (
-        <AyahSheet
+        <AyahSheet more={!!extras}
           s={pickS}
           a={pick.a}
           text={pick.t}
           hafs={pickHafs}
           onClose={close}
-          onAct={live ? (act) => (acts.run(act, pickS, pick.a, pick.t), act === 'tafsir' ? onView?.('tafsir') : act === 'play' || act === 'mic' || act === 'hifz' ? onView?.('reading') : undefined) : undefined}
+          onAct={live ? (act) => (acts.run(act, pickS, pick.a, pick.t), (act === 'tafsir' || act === 'note') ? onView?.('tafsir') : act === 'play' || act === 'repeat' || act === 'mic' || act === 'hifz' ? onView?.('reading') : undefined) : undefined}
           label={live ? (act) => acts.label(act, pickS, pick.a) : undefined}
         />
       )}
       {view === 'tafsir' && acts.tafsir && (
         <Sheet title="التفسير" onClose={close}>
-          <TafsirPanel s={acts.tafsir.s} a={acts.tafsir.a} onClose={() => (acts.closeTafsir(), close?.())} />
+          <TafsirPanel key={acts.tafsir.s + ':' + acts.tafsir.a} extras={extras} noteOnly={acts.tafsir.noteOnly} s={acts.tafsir.s} a={acts.tafsir.a} onClose={() => (acts.closeTafsir(), close?.())} />
         </Sheet>
       )}
       {view === 'settings' && (

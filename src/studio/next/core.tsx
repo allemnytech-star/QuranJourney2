@@ -9,7 +9,7 @@ export function Icon({ name, size = 22, className = '', fill = false }: { name: 
   return <I n={name} s={size} className={className} fill={fill} />
 }
 
-export type ScreenId = 'home' | 'guided' | 'mushaf' | 'ayah' | 'similar' | 'plans' | 'revision' | 'recite' | 'map' | 'library' | 'rewards' | 'kids' | 'week' | 'azkar' | 'azkar-list' | 'settings' | 'welcome'
+export type ScreenId = 'home' | 'guided' | 'mushaf' | 'ayah' | 'similar' | 'plans' | 'revision' | 'recite' | 'map' | 'progress' | 'library' | 'rewards' | 'kids' | 'week' | 'azkar' | 'azkar-list' | 'settings' | 'welcome'
 export type Device = 'mobile' | 'desktop'
 export type Nav = { screen: ScreenId; param?: string }
 
@@ -123,7 +123,7 @@ const productionDock = [
   { id: 'home', ar: 'الرئيسية', icon: 'home' },
   { id: 'mushaf', ar: 'المصحف', icon: 'book' },
   { id: 'recite', ar: 'سمّع', icon: 'mic' },
-  { id: 'map', ar: 'تقدمي', icon: 'path' },
+  { id: 'progress', ar: 'تقدمي', icon: 'path' },
   { id: 'plans', ar: 'المزيد', icon: 'more' },
 ] as const
 
@@ -141,7 +141,7 @@ export function Chrome({ children, bare = false, dock = true }: { children: Reac
             <span className="leading-none"><span className="block font-arabic-display text-xl font-bold">القرآن رفيقي</span><span className="mt-1 block text-[11px] tracking-[0.18em] text-muted">AL-QURAN RAFIQI</span></span>
           </div>
           <nav className="flex flex-1 flex-col gap-1" aria-label="التنقل">
-            {NAV.map((n) => (
+            {(production ? [...NAV, { id: 'progress' as const, ar: 'تقدمي', icon: 'path' }] : NAV).map((n) => (
               <button key={n.id} type="button" onClick={() => go(n.id)} aria-current={active(nav.screen) === n.id ? 'page' : undefined} className={`press flex items-center gap-3 rounded-full px-4 py-2.5 text-start text-[14.5px] ${active(nav.screen) === n.id ? 'bg-night font-medium text-parchment' : 'text-night/70 hover:bg-night/5'}`}>
                 <Icon name={n.icon} size={20} />
                 {production && n.id === 'recite' ? 'سمّع' : n.ar}

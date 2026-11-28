@@ -3,6 +3,8 @@ import { SURAHS, TOTAL_AYAT } from '../../../lib/quran'
 import type { ModelVariant, TilawaEvent } from '../learning/contracts'
 import { quarantine, readRaw, safeWrite } from '../storageSafety'
 
+import type { CaptureSummary } from './protocol'
+
 export type Observation = Extract<TilawaEvent, {kind: 'observation'}>
 export type Report = {
   id: string
@@ -10,6 +12,7 @@ export type Report = {
   ms: number
   model: ModelVariant
   engine: string
+  capture?: CaptureSummary
   selected?: { g0: number; g1: number }
   recited: { s: number; a: number }[]
   uncertain: { s: number; a: number; w: number }[]
@@ -24,6 +27,9 @@ const validWord = (v: {s: number; a: number; w: number}) => validAyah(v) && Numb
 const validReport = (r: Report) => r && typeof r.id === 'string' && typeof r.at === 'string' &&
   Number.isFinite(r.ms) && r.ms >= 0 && typeof r.engine === 'string' && (r.model === 'light' || r.model === 'full') &&
   (!r.selected || (Number.isInteger(r.selected.g0) && Number.isInteger(r.selected.g1) && r.selected.g0 >= 1 && r.selected.g1 >= r.selected.g0 && r.selected.g1 <= TOTAL_AYAT)) &&
+  (!r.capture || (['capacity', 'tail', 'inference', 'microphone', 'left', undefined].includes(r.capture.problem) &&
+    [r.capture.capturedMs, r.capture.processedMs, r.capture.discardedMs, r.capture.computeMs, r.capture.peakQueue].every((n) => Number.isFinite(n) && n >= 0) &&
+    r.capture.processedMs <= r.capture.capturedMs && r.capture.peakQueue <= 12)) &&
   Array.isArray(r.recited) && r.recited.every(validAyah) && Array.isArray(r.uncertain) && r.uncertain.every(validWord) &&
   Array.isArray(r.observations) && r.observations.every((item) => validWord(item) && typeof item.id === 'string' &&
     ['incorrect-word','missing-word','extra-word','skipped'].includes(item.type) &&

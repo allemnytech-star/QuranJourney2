@@ -55,3 +55,20 @@
   padding-bottom: 0.5rem;
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
+
+.qj-release-hero {
+  color: #fff8e9;
+  background: linear-gradient(145deg, #182944, #101a30 68%, #203644);
+  border: 1px solid #a9824870;
+}
+.qj-release-bar { appearance: none; border: 0; border-radius: 999px; overflow: hidden; background: var(--color-line); }
+.qj-release-bar::-webkit-progress-bar { background: var(--color-line); }
+.qj-release-bar::-webkit-progress-value { background: var(--color-leaf); border-radius: 999px; }
+.qj-release-bar::-moz-progress-bar { background: var(--color-leaf); border-radius: 999px; }
+.qj-release-gold::-webkit-progress-value { background: var(--color-gold); }
+.qj-release-gold::-moz-progress-bar { background: var(--color-gold); }
+@media (prefers-reduced-motion: reduce) {
+  .production-app .press { transition: none; }
+  .production-app .press:active { transform: none; }
+  .production-app :is(.animate-pulse, .animate-spin) { animation: none; }
+}

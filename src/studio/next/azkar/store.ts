@@ -3,7 +3,7 @@ import { nextKey } from '../productionStorage'
 // preview data, under its own key. Counts reset on a new local calendar day;
 // favourites, settings and the per-day history are kept.
 import { useSyncExternalStore } from 'react'
-import { COLLECTIONS, collection, countable, itemsOf } from './catalog'
+import { COLLECTIONS, HISN_AVAILABLE, collection, countable, itemsOf } from './catalog'
 import { quarantine, readRaw, safeWrite } from '../storageSafety'
 
 export const AZKAR_KEY = nextKey('.azkar.v1')
@@ -39,6 +39,7 @@ export const progressOf = (st: AState, colId: string) => {
 }
 /** Archive the finished day and start a clean session (favourites, settings, history stay). */
 function rollover(st: AState): AState {
+  if (!HISN_AVAILABLE) return st
   const today = localDate()
   if (st.date === today) return st
   const cols = COLLECTIONS.filter((c) => progressOf(st, c.id).done > 0)
@@ -94,11 +95,11 @@ function publish(next: AState) {
   subs.forEach((f) => f())
 }
 // Persist the daily rollover at load — but an unreadable value is replaced only after the user acts.
-if (!keepRawUntilAction && (storage as AzkarStorage) !== 'unavailable') publish(state)
+if (HISN_AVAILABLE && !keepRawUntilAction && (storage as AzkarStorage) !== 'unavailable') publish(state)
 const update = (f: (s: AState) => AState) => publish(f(rollover(state)))
 // A session left open across midnight starts the new day on its own.
 if (typeof window !== 'undefined') {
-  const check = () => state.date !== localDate() && publish(rollover(state))
+  const check = () => HISN_AVAILABLE && state.date !== localDate() && publish(rollover(state))
   setInterval(check, 60_000)
   document.addEventListener('visibilitychange', check)
 }

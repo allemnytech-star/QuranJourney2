@@ -2,11 +2,11 @@ import { useSyncExternalStore } from 'react'
 import type { MistakeKind, ModelVariant, TilawaEngine, TilawaEvent } from '../learning/contracts'
 import capture from './capture.js?url'
 import { MODEL_CACHE, MODELS, modelCacheUrl, supportedDevice } from './models'
-import type { Message, Reply, Request } from './protocol'
+import type { CaptureProblem, CaptureSummary, Message, Reply, Request } from './protocol'
 
 type Model = 'empty' | 'downloading' | 'initializing' | 'ready' | 'failed'
 type Mic = 'idle' | 'permission' | 'listening' | 'stopping'
-type View = { model: Model; variant: ModelVariant; progress: number; mic: Mic; id?: string; ms: number; level: number; error?: string }
+type View = { model: Model; variant: ModelVariant; progress: number; mic: Mic; id?: string; ms: number; level: number; error?: string; capture?: CaptureSummary }
 const initial: View = { model: 'empty', variant: 'light', progress: 0, mic: 'idle', ms: 0, level: 0 }
 const listeners = new Set<() => void>()
 let view = initial
@@ -20,7 +20,8 @@ const errors: Record<string, string> = {
   denied: 'لم يُمنح إذن الميكروفون. يمكنك السماح به في المتصفح أو التسميع يدويًا.',
   microphone: 'تعذّر تشغيل الميكروفون. تحقّق من إعدادات الجهاز.',
   tail: 'تعذّر تأكيد معالجة نهاية التسجيل. يمكنك إعادة التسميع.',
-  slow: 'الجهاز لم يلحق بالصوت المباشر. جرّب النموذج الخفيف أو التسميع اليدوي.',
+  capacity: 'توقّف الالتقاط لأن المعالجة تأخّرت. يمكنك إعادة التسميع أو التسميع يدويًا.',
+  left: 'توقّف التسميع عند مغادرة الشاشة.',
   inference: 'توقّف محرك التسميع. أعد تجهيز النموذج أو تابع يدويًا.',
   storage: 'تعذّر حفظ النموذج. تحقّق من مساحة التخزين.',
   download: 'تعذّر تجهيز النموذج. تحقّق من الاتصال أو جرّب النموذج الخفيف.',
@@ -39,7 +40,10 @@ class BrowserTilawa implements TilawaEngine {
   private gain?: GainNode
   private onEvent?: (e: TilawaEvent) => void
   private permissionPending = false
-  private captureReadyAt = 0
+  private capture?: CaptureSummary
+  private rate = 1
+  private sentFrames = 0
+  private acknowledgedFrames = 0
   private flushDone?: (ok: boolean) => void
 
   private request(request: Request): Promise<Reply> {
@@ -85,7 +89,11 @@ class BrowserTilawa implements TilawaEngine {
         if ('error' in data) pending?.reject(new Error(data.error))
         else pending?.resolve(data.reply)
       }
-      worker.onerror = () => { if (this.worker === worker) this.fail(view.mic === 'idle' ? 'download' : 'inference') }
+      worker.onerror = () => {
+        if (this.worker !== worker) return
+        if (view.mic === 'idle') this.fail('download')
+        else this.breakTake('inference')
+      }
       signal.addEventListener('abort', abort, { once: true })
       if (signal.aborted) { abort(); return }
       const reply = await this.request({ kind: 'load', variant })
@@ -107,7 +115,10 @@ class BrowserTilawa implements TilawaEngine {
     if (view.model !== 'ready' || !this.worker) { update({ error: errors.missing }); return }
     const worker = this.worker
     this.onEvent = on
-    update({ mic: 'permission', id: undefined, ms: 0, level: 0, error: undefined })
+    this.capture = { capturedMs: 0, processedMs: 0, discardedMs: 0, computeMs: 0, peakQueue: 0 }
+    this.sentFrames = 0
+    this.acknowledgedFrames = 0
+    update({ mic: 'permission', id: undefined, ms: 0, level: 0, error: undefined, capture: undefined })
     let context: AudioContext
     try {
       context = this.context = new AudioContext()
@@ -119,7 +130,7 @@ class BrowserTilawa implements TilawaEngine {
         return
       }
       this.stream = stream
-      for (const track of stream.getTracks()) track.onended = () => { if (this.stream === stream) this.fail('microphone') }
+      for (const track of stream.getTracks()) track.onended = () => { if (this.stream === stream && view.mic === 'listening') void this.finish('microphone') }
       await context.audioWorklet.addModule(capture)
       if (this.worker !== worker) return
       if (context.state !== 'running') await context.resume()
@@ -128,24 +139,39 @@ class BrowserTilawa implements TilawaEngine {
       if (reply.kind !== 'started') throw new Error('Unexpected session reply')
       if (this.worker !== worker) return
       const source = this.source = context.createMediaStreamSource(stream)
-      const node = this.node = new AudioWorkletNode(context, 'qj-tasmee-capture')
+      const node = this.node = new AudioWorkletNode(context, 'qj-tasmee-capture', { processorOptions: { limit: 12 } })
       const gain = this.gain = context.createGain()
       gain.gain.value = 0
-      node.onprocessorerror = () => { if (this.node === node) this.fail('microphone') }
+      this.rate = context.sampleRate
+      node.onprocessorerror = () => { if (this.node === node) this.breakTake('microphone') }
       node.port.onmessage = ({ data }) => {
         if (this.node !== node || this.worker !== worker) return
+        const capture = this.capture
+        if (!capture) return
+        if (data.frames !== undefined) capture.capturedMs = data.frames * 1000 / this.rate
         if (data.flushed) { this.flushDone?.(true); return }
-        if (data.overflow) { this.fail('slow'); return }
+        if (data.overflow) {
+          capture.discardedMs += data.discarded * 1000 / this.rate
+          void this.finish('capacity')
+          return
+        }
         const samples: Float32Array = data.samples
+        const frames = samples.length
+        this.sentFrames += frames
+        capture.capturedMs = Math.max(capture.capturedMs, this.sentFrames * 1000 / this.rate)
+        capture.peakQueue = Math.max(capture.peakQueue, data.pending)
         let squared = 0
         for (const sample of samples) squared += sample * sample
-        update({ ms: performance.now() - this.captureReadyAt, level: Math.min(1, Math.sqrt(squared / samples.length) * 5) })
+        if (view.mic === 'listening') update({ ms: capture.capturedMs, level: Math.min(1, Math.sqrt(squared / frames) * 5) })
         void this.request({ kind: 'audio', samples, sampleRate: context.sampleRate }).then((result) => {
+          if (result.kind !== 'audio' || this.worker !== worker || this.capture !== capture) return
+          this.acknowledgedFrames += frames
+          capture.processedMs = this.acknowledgedFrames * 1000 / this.rate
+          capture.computeMs += result.computeMs
           if (this.node === node) node.port.postMessage('ack')
-          if (result.kind === 'audio' && this.worker === worker) result.events.forEach(on)
-        }, () => { if (this.worker === worker) this.fail('inference') })
+          result.events.forEach(on)
+        }, () => { if (this.worker === worker) this.breakTake('inference') })
       }
-      this.captureReadyAt = performance.now()
       update({ mic: 'listening', id: reply.id })
       source.connect(node).connect(gain).connect(context.destination)
     } catch (error) {
@@ -164,7 +190,7 @@ class BrowserTilawa implements TilawaEngine {
     const { node, stream } = this
     if (!node) return Promise.resolve(false)
     return new Promise<boolean>((resolve) => {
-      const timeout = setTimeout(() => this.flushDone?.(false), 1500)
+      const timeout = setTimeout(() => this.flushDone?.(false), 12_000)
       this.flushDone = (ok) => { clearTimeout(timeout); this.flushDone = undefined; resolve(ok) }
       node.port.postMessage('flush')
       stream?.getTracks().forEach((track) => { track.onended = null; track.stop() })
@@ -188,23 +214,53 @@ class BrowserTilawa implements TilawaEngine {
 
   async stop() {
     if (view.mic === 'permission') { await this.release(); return }
+    await this.finish()
+  }
+
+  private async finish(problem?: CaptureProblem) {
     if (view.mic !== 'listening') return
     const worker = this.worker
     update({ mic: 'stopping', level: 0 })
+    let deadline: ReturnType<typeof setTimeout> | undefined
     try {
       const flushed = await this.flushMic()
       if (this.worker !== worker) return
       await this.closeMic()
-      const result = await this.request({ kind: 'stop' })
-      if (result.kind !== 'stopped') throw new Error('Unexpected stop reply')
+      const result = await Promise.race([
+        this.request({ kind: 'stop' }),
+        new Promise<never>((_, reject) => { deadline = setTimeout(() => reject(new Error('Inference drain timeout')), 20_000) }),
+      ])
       if (this.worker !== worker) return
+      if (result.kind !== 'stopped') throw new Error('Unexpected stop reply')
+      if (this.capture) this.capture.computeMs += result.computeMs
       result.events.forEach((event) => this.onEvent?.(event))
-      update({ mic: 'idle', ms: result.ms, error: flushed ? undefined : errors.tail })
-      this.onEvent?.({ kind: 'end' })
-      this.onEvent = undefined
+      this.emitEnd(problem ?? (flushed ? undefined : 'tail'))
     } catch {
-      if (this.worker === worker) this.fail('inference')
+      if (this.worker === worker) this.breakTake(problem ?? 'inference')
+    } finally { clearTimeout(deadline) }
+  }
+
+  private emitEnd(problem?: CaptureProblem) {
+    const capture = this.capture
+    const callback = this.onEvent
+    this.capture = undefined
+    this.onEvent = undefined
+    if (capture) {
+      capture.problem = problem
+      update({ mic: 'idle', ms: capture.capturedMs, capture, level: 0, error: problem ? errors[problem] : undefined })
     }
+    if (view.id) callback?.({ kind: 'end' })
+  }
+
+  private breakTake(problem: CaptureProblem) {
+    void this.closeMic()
+    this.emitEnd(problem)
+    if (problem !== 'left') this.fail(problem)
+  }
+
+  leave() {
+    if (view.mic === 'listening' || view.mic === 'stopping') this.breakTake('left')
+    void this.release()
   }
 
   private fail(code: string) {
@@ -220,6 +276,7 @@ class BrowserTilawa implements TilawaEngine {
     this.pending.clear()
     this.supports = []
     this.onEvent = undefined
+    this.capture = undefined
     update({ model: 'empty', mic: 'idle', level: 0, progress: 0, error: undefined })
     await closing
   }
@@ -248,5 +305,5 @@ export async function deleteTilawa(variant: ModelVariant) {
 }
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-  window.addEventListener('pagehide', () => { cancelTilawa(); void tilawa.release() })
+  window.addEventListener('pagehide', () => { cancelTilawa(); tilawa.leave() })
 }
