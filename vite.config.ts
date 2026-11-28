@@ -2,6 +2,7 @@ import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import fs from 'node:fs'
+import { createHash } from 'node:crypto'
 import path from 'node:path'
 
 import siteConfiguration from './.figma/make/site.json'
@@ -28,6 +29,7 @@ react(),
       figmaMakeKitPlugin({ storiesGlob: '/src/**/*.stories.{ts,tsx,js,jsx}' }),
       figmaLinkedPackageSourcemaps(),
       muaalemDevBridge(),
+      offlineLearning(),
     ],
     resolve: {
       alias: {
@@ -51,6 +53,31 @@ react(),
     },
   }
 })
+
+function offlineLearning(): Plugin {
+  return {
+    name: 'quranjourney-offline-learning',
+    apply: 'build',
+    generateBundle: {
+      order: 'post',
+      handler(_, bundle) {
+        const shellAssets = Object.keys(bundle).filter((name) =>
+          /\.(?:css|js|woff2?)$/.test(name) &&
+          !/(?:inference\.worker|capture-|muaalem|onnx|\/(?:DevLab|LegacyApp|NextPreview|MushafPreview|Studio)-)/i.test(name)
+        )
+        const files = [...shellAssets, 'fonts/AmiriQuran-Regular.ttf', 'fonts/UthmanicHafs-V18.woff2', 'favicon.svg'].sort()
+        const source = fs.readFileSync(path.resolve(__dirname, 'src/offline-learning.js'), 'utf8')
+        const hash = createHash('sha256').update(source).update(JSON.stringify(files))
+        for (const name of files) if (!name.startsWith('assets/')) hash.update(fs.readFileSync(path.resolve(__dirname, 'public', name)))
+        const index = bundle['index.html']
+        if (index?.type === 'asset') hash.update(index.source)
+        const version = hash.digest('hex').slice(0, 16)
+        this.emitFile({ type: 'asset', fileName: 'offline-learning.js',
+          source: `const version = ${JSON.stringify(version)};\nconst files = ${JSON.stringify(files)};\n${source}` })
+      },
+    },
+  }
+}
 
 type FigmaSiteConfiguration = {
   title?: string

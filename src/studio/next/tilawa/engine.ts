@@ -19,6 +19,7 @@ const errors: Record<string, string> = {
   missing: 'جهّز نموذج التسميع أولًا.',
   denied: 'لم يُمنح إذن الميكروفون. يمكنك السماح به في المتصفح أو التسميع يدويًا.',
   microphone: 'تعذّر تشغيل الميكروفون. تحقّق من إعدادات الجهاز.',
+  tail: 'تعذّر تأكيد معالجة نهاية التسجيل. يمكنك إعادة التسميع.',
   slow: 'الجهاز لم يلحق بالصوت المباشر. جرّب النموذج الخفيف أو التسميع اليدوي.',
   inference: 'توقّف محرك التسميع. أعد تجهيز النموذج أو تابع يدويًا.',
   storage: 'تعذّر حفظ النموذج. تحقّق من مساحة التخزين.',
@@ -39,6 +40,7 @@ class BrowserTilawa implements TilawaEngine {
   private onEvent?: (e: TilawaEvent) => void
   private permissionPending = false
   private captureReadyAt = 0
+  private flushDone?: (ok: boolean) => void
 
   private request(request: Request): Promise<Reply> {
     const worker = this.worker
@@ -132,6 +134,7 @@ class BrowserTilawa implements TilawaEngine {
       node.onprocessorerror = () => { if (this.node === node) this.fail('microphone') }
       node.port.onmessage = ({ data }) => {
         if (this.node !== node || this.worker !== worker) return
+        if (data.flushed) { this.flushDone?.(true); return }
         if (data.overflow) { this.fail('slow'); return }
         const samples: Float32Array = data.samples
         let squared = 0
@@ -157,7 +160,19 @@ class BrowserTilawa implements TilawaEngine {
     }
   }
 
+  private flushMic() {
+    const { node, stream } = this
+    if (!node) return Promise.resolve(false)
+    return new Promise<boolean>((resolve) => {
+      const timeout = setTimeout(() => this.flushDone?.(false), 1500)
+      this.flushDone = (ok) => { clearTimeout(timeout); this.flushDone = undefined; resolve(ok) }
+      node.port.postMessage('flush')
+      stream?.getTracks().forEach((track) => { track.onended = null; track.stop() })
+    })
+  }
+
   private closeMic() {
+    this.flushDone?.(false)
     const { stream, context, source, node, gain } = this
     this.stream = undefined
     this.context = undefined
@@ -177,12 +192,14 @@ class BrowserTilawa implements TilawaEngine {
     const worker = this.worker
     update({ mic: 'stopping', level: 0 })
     try {
+      const flushed = await this.flushMic()
+      if (this.worker !== worker) return
       await this.closeMic()
       const result = await this.request({ kind: 'stop' })
       if (result.kind !== 'stopped') throw new Error('Unexpected stop reply')
       if (this.worker !== worker) return
       result.events.forEach((event) => this.onEvent?.(event))
-      update({ mic: 'idle', ms: result.ms })
+      update({ mic: 'idle', ms: result.ms, error: flushed ? undefined : errors.tail })
       this.onEvent?.({ kind: 'end' })
       this.onEvent = undefined
     } catch {

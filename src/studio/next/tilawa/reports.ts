@@ -13,7 +13,7 @@ export type Report = {
   selected?: { g0: number; g1: number }
   recited: { s: number; a: number }[]
   uncertain: { s: number; a: number; w: number }[]
-  observations: (Observation & { reviewed?: boolean })[]
+  observations: (Observation & { reviewed?: boolean; dismissed?: boolean })[]
 }
 const KEY = 'quranJourney.production.tilawaReports.v1'
 const empty: Report[] = []
@@ -63,6 +63,10 @@ export const saveReport = (report: Report) => publish((rows) => [report, ...rows
 export const clearReports = () => publish(() => [])
 export const markReviewed = (id: string, issue: string) => publish((rows) => rows.map((r) => r.id !== id ? r : {
   ...r, observations: r.observations.map((o) => o.id === issue ? { ...o, reviewed: true } : o),
+}))
+export const getReports = () => snapshot ??= read()
+export const dismissObservation = (id: string, issue: string) => publish((rows) => rows.map((r) => r.id !== id ? r : {
+  ...r, observations: r.observations.map((o) => o.id === issue ? { ...o, dismissed: true } : o),
 }))
 export const useReports = () => useSyncExternalStore(
   (f) => {

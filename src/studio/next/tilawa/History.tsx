@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { fromGIndex, gIndex, loadHafs, surah } from '../../../lib/quran'
 import { Icon, toAr, useProto } from '../core'
-import { guided } from '../learning/store'
+import { getGuided, guided } from '../learning/store'
+import { scopeOfAyat } from '../learning/scope'
 import { MISTAKE_AR } from '../learning/contracts'
 import { useAudio } from '../screens/ayah'
 import { useOpenInMushaf } from '../screens/mushaf'
-import { clearReports, markReviewed, type Report, useReports } from './reports'
+import { clearReports, dismissObservation, markReviewed, type Report, useReports } from './reports'
 import { toolButton } from './ModelManager'
 import { variantName } from './ModelManager'
 
@@ -48,7 +49,7 @@ export function RecitationReport({ report }: { report: Report }) {
       {uncertain.length > 0 && <p className="text-sm text-muted">مواضع لم يتيقّن منها المحرك: {uncertain.slice(0, 12).map(({s,a,w}) => surah(s).ar + ' ' + toAr(a) + ' (كلمة ' + toAr(w + 1) + ')').join('، ')}{uncertain.length > 12 && '…'}</p>}
       {report.observations.length > 0 && <label className="grid gap-1 text-sm">ملاحظات المحرك
         <select className="min-h-11 rounded-lg bg-card px-2 ring-1 ring-line" value={picked} onChange={(e) => { audio.stop(); setPicked(Number(e.target.value)) }}>
-        {report.observations.map((o, i) => <option key={o.id} value={i}>{surah(o.s).ar} {toAr(o.a)} · كلمة {toAr(o.w + 1)} · {MISTAKE_AR[o.type]} · {observationLabel[o.state]}{o.reviewed ? ' · روجعت' : ''}</option>)}
+        {report.observations.map((o, i) => <option key={o.id} value={i}>{surah(o.s).ar} {toAr(o.a)} · كلمة {toAr(o.w + 1)} · {MISTAKE_AR[o.type]} · {observationLabel[o.state]}{o.dismissed ? ' · مستبعدة' : o.reviewed ? ' · روجعت' : ''}</option>)}
         </select>
       </label>}
       {selection && <>
@@ -59,7 +60,14 @@ export function RecitationReport({ report }: { report: Report }) {
           <button type="button" className={toolButton} onClick={() => audio.a === selection.a ? audio.stop() : audio.play(selection.a)}><Icon name="play" size={13} className="inline" /> {audio.a === selection.a ? 'أوقف الاستماع' : 'استمع للتلاوة المرجعية'}</button>
           {issue && <>
             <button type="button" className={toolButton} onClick={() => guided.addWeak(issue.s, issue.a, [issue.w])}>أضف إلى مواضع المراجعة</button>
-            <button type="button" className={toolButton} disabled={issue.reviewed} onClick={() => markReviewed(report.id, issue.id)}>تمت المراجعة</button>
+            <button type="button" className={toolButton} disabled={issue.reviewed || issue.dismissed} onClick={() => markReviewed(report.id, issue.id)}>تمت المراجعة</button>
+            <button type="button" className={toolButton} disabled={issue.dismissed} onClick={() => dismissObservation(report.id, issue.id)}>استبعد الملاحظة</button>
+            <button type="button" className={toolButton} onClick={() => {
+              const { session, profile } = getGuided()
+              if (session && !session.finishedAt && !window.confirm('هل تريد حفظ جلستك الحالية وبدء تدريب على هذا الموضع؟')) return
+              if (guided.startScope(scopeOfAyat(issue.s, issue.a, issue.a), 'quick-review', profile.minutes)) go('guided')
+            }}>تدرّب على الموضع</button>
+            <button type="button" className={toolButton} onClick={() => go('revision')}>افتح المراجعة</button>
           </>}
         </div>
       </>}

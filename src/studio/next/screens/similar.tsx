@@ -409,6 +409,7 @@ function Progress({ i, n, ok }: { i: number; n: number; ok: number }) {
 const LoadFail = ({ retry }: { retry: () => void }) => <Empty icon="info" title="تعذّر تحميل نص الآيات" body="تحقّق من الاتصال ثم أعد المحاولة." action={<button type="button" onClick={retry} className="press h-10 rounded-full bg-night px-5 text-[13px] font-semibold text-parchment">أعد المحاولة</button>} />
 
 function Practice({ pairs }: { pairs: PassagePair[] }) {
+  const [choicesFor, setChoicesFor] = useState<number | null>(null)
   const ses = useSession()
   const [attempt, setAttempt] = useState(0)
   const texts = usePairTexts(pairs.map((x) => ({ a: x.mine, b: x.other })), attempt)
@@ -434,7 +435,7 @@ function Practice({ pairs }: { pairs: PassagePair[] }) {
       <div className="rounded-[26px] bg-card p-8 text-center ring-1 ring-line" role="status">
         <p className="text-[18px] font-semibold">أحسنت، أتممت التدريب</p>
         <p className="mt-1 text-[13px] text-muted">أصبت {toAr(ok)} من {toAr(qs.length)}. يُحتسب في «التمييز بين المتشابهات» فقط، ولا يغيّر حفظ أي آية.</p>
-        <button type="button" onClick={() => (setI(0), setOk(0), setPick(null))} className="press mt-4 h-10 rounded-full bg-night px-5 text-[13px] font-semibold text-parchment">أعد التدريب</button>
+        <button type="button" onClick={() => (setI(0), setOk(0), setPick(null), setChoicesFor(null))} className="press mt-4 h-10 rounded-full bg-night px-5 text-[13px] font-semibold text-parchment">أعد التدريب</button>
       </div>
     )
   const q = qs[i]
@@ -448,11 +449,12 @@ function Practice({ pairs }: { pairs: PassagePair[] }) {
           {q.parts.map((x, k) => (k > q.run.i && k <= q.run.j ? null : <span key={k}>{k > 0 && ' '}{k === q.run.i ? <span data-blank className="inline-block min-w-16 rounded-md border-b-2 border-dashed border-gold px-1 text-center">{pick ? (pick === q.run.text ? q.run.text : '؟') : '…'}</span> : x.w}</span>))}
         </p>
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2">
+      {choicesFor !== i && <button type="button" onClick={() => setChoicesFor(i)} className="press mt-3 min-h-10 rounded-full bg-gold-soft px-4 text-sm">أكملها من ذاكرتك ثم أظهر الخيارات</button>}
+      {choicesFor === i && <div className="mt-3 grid grid-cols-2 gap-2">
         {opts.map((o) => (
           <button key={o} type="button" disabled={!!pick} onClick={() => (setPick(o), o === q.run.text && setOk(ok + 1), ses.recordSim({ kind: 'recall', ok: o === q.run.text }))} className={`press mf-text min-h-14 rounded-[16px] px-2 text-[20px] ring-1 ${pick ? (o === q.run.text ? 'bg-leaf/12 ring-leaf' : o === pick ? 'bg-night/[.04] ring-line' : 'ring-line') : 'bg-night/[.03] ring-line hover:ring-gold'}`}>{o}</button>
         ))}
-      </div>
+      </div>}
       {pick && (
         <div className="mt-3 flex items-center gap-2">
           <p className="flex-1 text-[12.5px]">{pick === q.run.text ? 'أحسنت.' : `ليست هذه؛ «${pick}» في سورة ${refAr(q.pair.other)}.`}</p>

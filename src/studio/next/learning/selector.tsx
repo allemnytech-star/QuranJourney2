@@ -5,8 +5,8 @@ import { useMemo, useState } from 'react'
 import { JUZ, SURAHS, surah, toAr } from '../../../lib/quran'
 import { Icon, useProto } from '../core'
 import { useSession } from '../session'
-import { guided, useGuided, type Experience, type Presentation } from './store'
-import { scopeChunks, scopeFromAyah, scopeFromSeed, scopeOfAyat, scopeOfJuz, scopeOfPages, scopeOfSurah, scopeSummary, type MemorizationScope, type ScopeSeed } from './scope'
+import { getGuided, guided, useGuided, type Experience, type Presentation } from './store'
+import { scopeFromAyah, scopeFromSeed, scopeOfAyat, scopeOfJuz, scopeOfPages, scopeOfSurah, scopeSummary, type MemorizationScope, type ScopeSeed } from './scope'
 
 type Choice = 'surah' | 'ayahs' | 'pages' | 'juz'
 type AyahChoice = 'single' | 'from' | 'range'
@@ -60,7 +60,7 @@ export function MemorizationSelector({ seed, onClose, onSelect }: { seed?: Scope
     if (onSelect) { onSelect(draft); onClose(); return }
     if (active && !replace) return setErr('لديك جلسة غير مكتملة. اختر استئنافها أو أكّد بدء نطاق جديد.')
     if (!guided.startScope(draft, 'daily', g.profile.minutes, presentation, experience)) return setErr('تعذّر بدء هذا النطاق.')
-    const first = scopeChunks(draft)[0]
+    const first = getGuided().session!.passage
     const chunk = { s: first.s, from: first.from, to: first.to }
     // The guided store is authoritative for the full scope; the legacy shared session
     // follows its current chunk so Free mode and existing panels reuse the same text/actions.

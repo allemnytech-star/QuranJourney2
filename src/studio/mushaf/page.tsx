@@ -244,7 +244,7 @@ function MaskedWords({ text, s, a, mask }: { text: string; s: number; a: number;
       {ws.map((word, i) => {
         const v = isMark(word) ? 'shown' : mask.visibility(s, a, i)
         const tone = mask.wordClass?.(s, a, i) ?? ''
-        if (v === 'shown') return <span key={i}><span className={'inline-block rounded-[0.2em] ' + tone}>{word}</span>{i < ws.length - 1 ? ' ' : ''}</span>
+        if (v === 'shown') return <span key={i}><span className={'inline-block rounded-[0.2em] ' + tone} data-word={`${s}:${a}:${i}`}>{word}</span>{i < ws.length - 1 ? ' ' : ''}</span>
         return (
           <span key={i}><span className={'relative inline-block rounded-[0.2em] ' + (tone || 'bg-(--accent-soft)/45')} data-word={`${s}:${a}:${i}`}>
             <span aria-hidden style={{ visibility: 'hidden' }}>{word}</span>

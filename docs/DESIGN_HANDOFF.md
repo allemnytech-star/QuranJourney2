@@ -4,6 +4,8 @@
 
 The approved Next-generation screens are the Phase 1 production application at the root URL. The Design Studio still hosts its review surface at `#/design-studio/next`. See [Production migration](PRODUCTION_MIGRATION.md) for the rollout, data compatibility, Tasmee entry points and checks.
 
+Phase 3 adds local adaptive Hifz, spaced revision, full-page manual assessment and an offline learning shell to Production. See [Phase 3 learning and revision](INTELLIGENT_HIFZ.md) for behavior, validation and the fixed-layout source review.
+
 The pre-migration Git checkpoint is `checkpoint/production-tasmee-base` at `2ec3b614024b18c162b05f55581c08629c0294a7`. The notes below retain the original design handoff and its historical verification.
 
 Status labels used below:
