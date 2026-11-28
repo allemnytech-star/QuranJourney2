@@ -12,12 +12,13 @@ export const surah = (n: number) => SURAHS[n - 1]
 
 async function fetchChapter(dir: 'quran' | 'quran-hafs', n: number): Promise<string[]> {
   const path = `${import.meta.env.BASE_URL}${dir}/${n}.json`
+  // Capture control before fetching. The worker can activate while the response is in flight.
+  const needsSeed = import.meta.env.PROD && isProduction && typeof navigator !== 'undefined' &&
+    'serviceWorker' in navigator && !navigator.serviceWorker.controller && 'caches' in globalThis &&
+    Number.isInteger(n) && n >= 1 && n <= 114
   const response = await fetch(path)
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
-  // Keep a successfully loaded chapter even if the first page rendered before worker activation.
-  if (import.meta.env.PROD && isProduction && typeof navigator !== 'undefined' && 'serviceWorker' in navigator &&
-      !navigator.serviceWorker.controller && 'caches' in globalThis && Number.isInteger(n) && n >= 1 && n <= 114 &&
-      response.headers.get('content-type')?.includes('json')) {
+  if (needsSeed && response.headers.get('content-type')?.includes('json')) {
     const base = new URL(import.meta.env.BASE_URL, location.href)
     if (base.origin === location.origin) {
       const copy = response.clone()
