@@ -5,7 +5,7 @@
 // (search, close, play…) stay in the flat Icon set; only feature art lives here.
 import { useId, type ReactNode } from 'react'
 
-export type IllustrationId = 'guided' | 'free' | 'retention' | 'minute' | 'tadabbur' | 'recite' | 'model' | 'mushaf' | 'mistakes' | 'welcome'
+export type IllustrationId = 'guided' | 'free' | 'retention' | 'minute' | 'tadabbur' | 'recite' | 'model' | 'mushaf' | 'mistakes' | 'welcome' | 'plans' | 'map' | 'kids' | 'achievements' | 'azkar'
 
 function Base({ size, label, children }: { size: number; label?: string; children: (id: string) => ReactNode }) {
   const id = useId().replace(/:/g, '')
@@ -26,6 +26,11 @@ function Base({ size, label, children }: { size: number; label?: string; childre
 const hl = 'rgba(255,255,255,.55)'
 
 const ART: Record<IllustrationId, (id: string) => ReactNode> = {
+  plans: (id) => <><path d="M18 14h28l6 33-30 7z" fill={`url(#${id}e)`} /><path d="M17 11h27l6 31-29 7z" fill={`url(#${id}i)`} /><path d="M24 20h15m-13 7h14m-12 7h13" stroke={`url(#${id}g)`} strokeWidth="2.5" strokeLinecap="round" /></>,
+  map: (id) => <><path d="m9 45 13-20 10 7 9-14 14 27-23 9z" fill={`url(#${id}e)`} /><path d="m12 42 11-15 9 7 9-14 12 22-21 8z" fill={`url(#${id}i)`} /><path d="m19 44 8-5 6 2 9-12" fill="none" stroke={`url(#${id}g)`} strokeWidth="3" strokeLinecap="round" /></>,
+  kids: (id) => <><path d="M16 24 30 13l16 8 5 21-17 12-18-8z" fill={`url(#${id}g)`} /><path d="M16 24 34 32v22l-18-8z" fill={`url(#${id}e)`} /><path d="M16 24 30 13l16 8-12 11z" fill={`url(#${id}i)`} /><circle cx="26" cy="40" r="3" fill="#ffe9b2" /></>,
+  achievements: (id) => <><path d="M21 29v24l11-7 11 7V29z" fill={`url(#${id}e)`} /><circle cx="32" cy="25" r="16" fill={`url(#${id}g)`} /><path d="m32 15 3 7 8 1-6 5 1 7-6-4-6 4 1-7-6-5 8-1z" fill="#fff4cc" /></>,
+  azkar: (id) => <><ellipse cx="32" cy="31" rx="16" ry="18" fill="none" stroke={`url(#${id}e)`} strokeWidth="7" strokeDasharray="3 3" /><path d="m32 47-5 10h10z" fill={`url(#${id}g)`} /><circle cx="32" cy="47" r="4" fill={`url(#${id}g)`} /></>,
   // Path of three stones rising to a gold star — a guided sequence.
   guided: (id) => (
     <>

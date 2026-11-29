@@ -62,8 +62,8 @@ async function simplify(events: EngineEvent[]): Promise<TilawaEvent[]> {
 // Versioned and hashed Vite URLs keep runtime/reference downloads separate
 // from user data. Model bytes use the official SDK's own integrity checks.
 async function localAsset(url: string) {
-  const cache = typeof caches === 'undefined' ? undefined : await caches.open(MODEL_CACHE)
-  const hit = await cache?.match(url)
+  const cache = typeof caches === 'undefined' ? undefined : await caches.open(MODEL_CACHE).catch(() => undefined)
+  const hit = await cache?.match(url, { ignoreVary: true }).catch(() => undefined)
   if (hit) return hit
   const response = await fetch(url)
   if (!response.ok) throw new Error('Tilawa asset HTTP ' + response.status)
@@ -101,15 +101,19 @@ async function run(request: Request): Promise<Reply> {
     return { kind: 'started', id: session.id }
   }
   if (!session) throw new Error('session unavailable')
+  const started = performance.now()
   if (request.kind === 'audio') {
     const raw = await session.pushAudio(request.samples, request.sampleRate)
-    return {kind: 'audio', ms: session.now(), events: await simplify(raw)}
+    const ms = session.now()
+    const computeMs = performance.now() - started
+    return {kind: 'audio', ms, computeMs, events: await simplify(raw)}
   }
   const raw = await session.end()
   const ms = session.now()
+  const computeMs = performance.now() - started
   session.dispose()
   session = undefined
-  return {kind: 'stopped', ms, events: await simplify(raw)}
+  return {kind: 'stopped', ms, computeMs, events: await simplify(raw)}
 }
 
 self.onmessage = ({data}: MessageEvent<{ id: number; request: Request }>) => {

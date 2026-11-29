@@ -8,7 +8,7 @@ import { Chrome, Demo, Icon, toAr, useDevice, useProto } from '../core'
 import { collection, timeOfDay } from '../azkar/catalog'
 import { progressOf, todaySummary, useAzkar } from '../azkar/store'
 const azkarTitle = (id: string) => collection(id)?.ar ?? 'أذكار'
-import { fromGIndex, loadMushaf, pageOf, surah } from '../../../lib/quran'
+import { fromGIndex, gIndex, loadMushaf, pageOf, surah } from '../../../lib/quran'
 import { ACHIEVEMENTS, ACTIVITY_AR, PHASE_AR, derived, fmtDate, rangeAr, taskProgress, unitAr, usePreview, weekTasks } from '../progress'
 import { useSession } from '../session'
 import { DataBar } from '../previewUi'
@@ -19,15 +19,18 @@ import { useGuided } from '../learning/store'
 import { PRESET_AR } from '../learning/contracts'
 import { useStartGuided } from './guided'
 import { Illustration } from '../illustrations'
+import { dailyWork } from '../learning/dashboard'
+import { useRevision } from '../learning/revision'
 
-function useAyahOfDay() {
+function useAyahOfDay(enabled: boolean) {
   const d = new Date()
   const day = Math.floor((d.getTime() - new Date(d.getFullYear(), 0, 0).getTime()) / 864e5)
   const [s, a] = fromGIndex(((day * 131) % 6236) + 1)
   const [t, setT] = useState<{ text: string; hafs: boolean } | null>(null)
   useEffect(() => {
+    if (!enabled) return
     loadMushaf(s).then((r) => setT({ text: r.ayat[a - 1], hafs: r.hafs }))
-  }, [s, a])
+  }, [s, a, enabled])
   return { s, a, t }
 }
 
@@ -47,6 +50,7 @@ export function HomeDashboard() {
   const { go, production } = useProto()
   const mushaf = useContext(MushafCtx)
   const st = usePreview()
+  const revisionLedger = useRevision()
   const pd = derived(st)
   const start = useStartTask()
   const today = weekTasks(st).find((x) => x.today)!
@@ -58,7 +62,7 @@ export function HomeDashboard() {
   const azNow = progressOf(az, now)
   const azOther = progressOf(az, now === 'morning' ? 'evening' : 'morning')
   const azSum = todaySummary(az)
-  const aod = useAyahOfDay()
+  const aod = useAyahOfDay(!production)
   const hijri = new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())
   const h = new Date().getHours()
   // No profile name exists in the preview, so the greeting never assumes one.
@@ -251,6 +255,61 @@ export function HomeDashboard() {
       الوصول إلى البيانات السابقة
     </button>
   )
+
+  if (production) {
+    const work = dailyWork(st, revisionLedger)
+    const weak = new Set([...work.weakAyahs, ...g.weak.filter((row) => !row.reviewed).map((row) => gIndex(row.s, row.a))])
+    const plan = (work.revision ?? work.hifz)?.plan ?? st.plans.find((p) => p.status === 'active' && !p.demo)
+    const recommended = open ? 'تابع جلسة ' + surah(open.passage.s).ar
+      : work.due.length || work.revision ? 'ابدأ بمراجعة ما سبق حفظه'
+      : work.hifz ? 'ابدأ مهمة الحفظ في خطتك' : 'ابدأ جلسة حفظ موجّهة'
+    const links = [
+      { label: 'المصحف', art: 'mushaf', action: continueReading },
+      { label: 'الحفظ', art: 'guided', action: () => go('guided') },
+      { label: 'التسميع', art: 'recite', action: () => go('recite') },
+      { label: 'التثبيت', art: 'retention', action: () => go('revision') },
+      { label: 'خطط الحفظ', art: 'plans', action: () => go('plans') },
+      { label: 'رحلة الحفظ', art: 'map', action: () => go('map') },
+    ] as const
+    return <Chrome>
+      <div className="mx-auto max-w-[1020px] space-y-4 px-3 py-5 sm:px-6 lg:py-8" data-premium-home>
+        <header className="qj-release-hero rounded-[28px] p-5 sm:p-7">
+          <p className="text-xs text-amber-100">{hijri}</p>
+          <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:gap-5">
+            <div>
+              <h1 className="font-arabic-display text-[1.55rem] font-bold sm:text-4xl">رحلتك اليوم</h1>
+              <p className="mt-1 text-xs text-amber-100 sm:text-sm">احفظ بفهم، وثبّت بذكاء</p>
+              <p data-daily-recommendation className="mt-3 text-sm font-semibold">{recommended}</p>
+            </div>
+            <IsoQuranBook progress={qTotal ? qDone / qTotal : 0} state={bookState} onOpen={continueReading} label={bookLabel} className="w-[86px] shrink-0 min-[360px]:w-[108px] sm:w-[170px]" />
+          </div>
+          <button type="button" onClick={daily} className="press mt-4 inline-flex min-h-12 items-center gap-2 rounded-full bg-[#f6dc9d] px-5 text-sm font-bold text-[#152139]" data-start-today>
+            <Icon name="play" size={16} fill />{open ? 'تابع ورد اليوم' : 'ابدأ ورد اليوم'}
+          </button>
+          {startMsg && <p role="alert" className="mt-3 text-sm text-amber-100">{startMsg}</p>}
+        </header>
+        <section className="rounded-3xl bg-card p-4 ring-1 ring-line sm:p-5" aria-label="مهام اليوم">
+          <dl className="grid grid-cols-3 gap-2 text-sm" data-daily-work>
+            {[['آيات حفظ مخطّطة', work.newAyahs], ['مراجعات مستحقّة', work.due.length], ['مواضع تحتاج مراجعة', weak.size]].map(([label, count]) =>
+              <div key={label} className="rounded-2xl bg-night/[.05] p-2 sm:p-3"><dt className="text-xs text-muted">{label}</dt><dd className="mt-1 text-lg font-bold tabular-nums">{toAr(Number(count))}</dd></div>)}
+          </dl>
+          {plan && <button className="press mt-2 min-h-11 text-start text-sm font-semibold" type="button" onClick={() => go('plans')}>الخطة النشطة · {plan.name}</button>}
+        </section>
+        <section className="grid grid-cols-2 gap-2 min-[630px]:grid-cols-3" aria-label="أدوات الحفظ">
+          {links.map(({ label, art, action }) => <button key={label} type="button" onClick={action} className="press flex min-h-16 items-center gap-2 rounded-2xl bg-card px-2.5 py-2 text-start text-sm font-semibold ring-1 ring-line sm:gap-3 sm:px-4">
+            <Illustration id={art} size={37} />{label}
+          </button>)}
+        </section>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          {!g.profile.onboarded && <button type="button" onClick={() => go('welcome')} className="press min-h-11 font-semibold">خصّص رحلتك</button>}
+          {([{ label: 'أذكاري', screen: 'azkar', art: 'azkar' }, { label: 'عالم الأطفال', screen: 'kids', art: 'kids' }, { label: 'الإنجازات', screen: 'rewards', art: 'achievements' }] as const).map(({ label, screen, art }) =>
+            <button key={screen} type="button" onClick={() => go(screen)} className="press inline-flex min-h-11 items-center gap-1.5 font-semibold"><Illustration id={art} size={24} />{label}</button>)}
+        </div>
+        <DataBar compact />
+        {recovery}
+      </div>
+    </Chrome>
+  }
 
   if (desk)
     return (

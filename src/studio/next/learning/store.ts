@@ -21,7 +21,7 @@ export type Profile = {
   onboarded: boolean
   experience: 'none' | 'some' | 'much' | null
   reading: 'learning' | 'fluent' | null
-  goal: 'hifz' | 'retention' | 'understanding' | null
+  goal: 'hifz' | 'retention' | 'understanding' | 'reading' | null
   style: 'guided' | 'free' | null
   preference: LearningPreference
   minutes: number | null

@@ -34,22 +34,22 @@ self.addEventListener('fetch', (event) => {
   if (!data && !shellAsset && !captureAsset && !navigation) return
 
   event.respondWith((async () => {
-    const cache = await caches.open(data ? chapters : shell)
+    const cache = await caches.open(data ? chapters : shell).catch(() => undefined)
     if (shellAsset || captureAsset || data) {
       // Precache requests and module requests can carry different Origin headers.
-      const saved = await cache.match(url.href, { ignoreVary: true })
+      const saved = await cache?.match(url.href, { ignoreVary: true }).catch(() => undefined)
       if (saved) return saved
       const fetched = await fetch(request)
       const mime = fetched.headers.get('content-type') ?? ''
       if (fetched.ok && (captureAsset && mime.includes('javascript') || data && mime.includes('json'))) {
-        await cache.put(request, fetched.clone()).catch(() => {})
+        await cache?.put(request, fetched.clone()).catch(() => {})
       }
       return fetched
     }
     try {
       return await fetch(request)
     } catch {
-      return (await cache.match(root, { ignoreVary: true })) || Response.error()
+      return (await cache?.match(root, { ignoreVary: true }).catch(() => undefined)) || Response.error()
     }
   })())
 })

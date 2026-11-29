@@ -39,11 +39,23 @@ export function useOpenInMushaf() {
   return (s: number, a: number) => (set({ nav: navTo(pageOf(s, a), { s, a }), stage: 'reader', view: 'reading' }), go('mushaf'))
 }
 
+function useMushafReview() {
+  const { go } = useProto()
+  const { session, profile } = useGuided()
+  return (s: number, a: number) => {
+    if (session && !session.finishedAt && !window.confirm('هل تريد حفظ جلستك الحالية وبدء مراجعة هذه الآية؟')) return 'بقيت جلستك الحالية متاحة.'
+    if (!guided.startScope(scopeOfAyat(s, a, a), 'quick-review', profile.minutes)) return 'تعذّر بدء مراجعة هذه الآية.'
+    go('guided')
+    return null
+  }
+}
+
 export function DigitalMushaf() {
   const device = useDevice()
   const { s, set } = useContext(MushafCtx)
   const { go: goScreen, production } = useProto()
   const session = useSession()
+  const reviewAyah = useMushafReview()
   const [memorize, setMemorize] = useState<ScopeSeed | null>(null)
   const setTone = (tone: Tone) => set({ tone })
   const back = () => set({ stage: 'index', view: 'reading', nav: navTo(s.nav.pg) })
@@ -60,10 +72,17 @@ export function DigitalMushaf() {
       goScreen('recite')
     }
   }
+  const extras = production ? {
+    review: reviewAyah,
+    last: (s: number, a: number) => open(pageOf(s, a), { s, a }),
+    readNote: (s: number, a: number) => session.s.notes[s + ':' + a] ?? '',
+    writeNote: session.setNoteAt,
+  } : undefined
   const bookmarks = production ? { marks: session.s.marks, toggle: session.toggleMark } : undefined
   const pageScope = scopeOfPages(s.nav.pg, s.nav.pg)
   const pageActions = <>
     <button type="button" onClick={() => setMemorize({ kind: 'page', page: s.nav.pg })} className="mp-press flex min-h-11 items-center gap-2 rounded-full bg-(--accent) px-3 text-[12.5px] font-semibold text-white shadow" data-memorize-page><Icon name="sprout" size={15} />ابدأ الحفظ</button>
+    <span className="sr-only">عرض المصحف بتخطيط متدفّق</span>
     <TasmeeLink scope={pageScope} className="bg-card text-night shadow">سمّع الصفحة</TasmeeLink>
   </>
   const memorizeAyah = (ms: number, ma: number) => setMemorize({ kind: 'ayah', s: ms, a: ma })
@@ -76,7 +95,7 @@ export function DigitalMushaf() {
     return (
       <Chrome dock={false}>
         <div className="mp relative h-full" data-tone={s.tone}>
-          <DesktopReader nav={s.nav} onGo={go} tone={s.tone} setTone={setTone} auto onBack={back} onRecite={recite} onMemorize={memorizeAyah} bookmarks={bookmarks} />
+          <DesktopReader nav={s.nav} onGo={go} tone={s.tone} setTone={setTone} auto onBack={back} onRecite={recite} onMemorize={memorizeAyah} bookmarks={bookmarks} extras={extras} />
           <div className="absolute end-5 top-[76px] z-30 flex gap-2">{pageActions}</div>
           {ret}
         </div>
@@ -86,7 +105,7 @@ export function DigitalMushaf() {
   return (
     <div className="mp absolute inset-0" data-tone={s.tone}>
       <div className="pointer-events-none absolute inset-x-0 top-12 z-[70] [&>*]:pointer-events-auto"><StorageNotice /></div>
-      <MobileReader bare auto label="" pg={s.nav.pg} focus={s.nav.focus} view={s.view} tone={s.tone} setTone={setTone} onView={(view) => set({ view })} onGo={go} onBack={back} onRecite={recite} onMemorize={memorizeAyah} bookmarks={bookmarks} />
+      <MobileReader bare auto label="" pg={s.nav.pg} focus={s.nav.focus} view={s.view} tone={s.tone} setTone={setTone} onView={(view) => set({ view })} onGo={go} onBack={back} onRecite={recite} onMemorize={memorizeAyah} bookmarks={bookmarks} extras={extras} />
       {s.view === 'reading' && <div className="absolute end-4 top-[112px] z-30 flex gap-2">{pageActions}</div>}
       {ret}
     </div>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { firstLetter, fromGIndex, isMark, loadHafs, pageOf, surah } from '../../../lib/quran'
 import { usePageState, MushafPage, type VisualMask } from '../../mushaf/page'
 import { Icon, toAr, useProto } from '../core'
@@ -52,12 +52,17 @@ export default function SmartTasmee({ scope, free }: { scope: TasmeeRange | null
   const [modelOpen, setModelOpen] = useState(false)
   const take = useRef<Take>(emptyTake())
   const owner = useRef(false)
-  const anchor = current ?? (selected ? { s: selected.s, a: selected.from, w: 0 } : undefined)
+  const mounted = useRef(true)
+  const anchor = useMemo(() => current ?? (selected ? { s: selected.s, a: selected.from, w: 0 } : undefined), [current, selected])
   const reference = useAudio(anchor?.s ?? 1)
   const busy = v.mic !== 'idle'
 
-  useEffect(() => () => {
-    if (owner.current) void tilawa.release()
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      if (owner.current) tilawa.leave()
+    }
   }, [])
 
   const start = () => {
@@ -90,8 +95,10 @@ export default function SmartTasmee({ scope, free }: { scope: TasmeeRange | null
         const done = getTilawa()
         if (!done.id) return
         const report: Report = {id: done.id, at: log.at, ms: done.ms, model: done.variant, engine: SDK_VERSION + ' · ' + MODELS[done.variant].id + '@1-int8',
-          selected: log.selected, recited: [...log.recited.values()], uncertain: [...log.uncertain.values()], observations: [...log.observations.values()]}
-        if (report.ms > 0) setSaveFailed(!saveReport(report))
+          capture: done.capture, selected: log.selected, recited: [...log.recited.values()], uncertain: [...log.uncertain.values()], observations: [...log.observations.values()]}
+        const saved = report.ms <= 0 || saveReport(report)
+        if (!mounted.current) return
+        setSaveFailed(!saved)
         setRecording(report.id)
         setLast(report)
       }
@@ -125,14 +132,14 @@ export default function SmartTasmee({ scope, free }: { scope: TasmeeRange | null
   const report = (recording && reports.find((x) => x.id === recording)) || last
   return (
     <section className="space-y-3 rounded-[22px] bg-night/[.04] p-4 text-sm ring-1 ring-line" data-tilawa-status>
-      <h2 className="font-semibold">التسميع الذكي على الجهاز</h2>
+      <h2 className="text-lg font-bold">التسميع الذكي على الجهاز</h2>
       <p className="text-xs leading-relaxed text-muted">{AI_DISCLAIMER} تقتصر الملاحظات على الحفظ. يبقى الصوت على جهازك أثناء المعالجة ولا يُحفظ.</p>
       {!supportedDevice() && <p className="text-muted">يعتمد التسميع الآلي على دعم معالجة الصوت وWebAssembly SIMD. يمكنك التسميع يدويًا.</p>}
       {v.error && <p role="alert" className="text-clay">{v.error}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className={toolButton} onClick={() => setModelOpen((x) => !x)} aria-expanded={modelOpen}>نماذج التسميع</button>
         {busy ? <button type="button" className={toolButton} onClick={() => void tilawa.stop()} disabled={v.mic === 'stopping'}>{v.mic === 'permission' ? 'إلغاء طلب الميكروفون' : 'أوقف التسميع'}</button>
-          : <button type="button" className={toolButton} disabled={v.model !== 'ready' || (!selected && !free)} onClick={start} data-smart-start><Icon name="mic" size={16} className="inline" /> {report ? 'أعد التسميع الذكي' : 'ابدأ التسميع الذكي'}</button>}
+          : <button type="button" className="press inline-flex min-h-12 items-center gap-2 rounded-full bg-night px-5 font-semibold text-parchment disabled:opacity-50" disabled={v.model !== 'ready' || (!selected && !free)} onClick={start} data-smart-start><Icon name="mic" size={16} className="inline" /> {report ? 'أعد التسميع الذكي' : 'ابدأ التسميع الذكي'}</button>}
         {origin && <button type="button" className={toolButton} onClick={() => go(origin.screen, origin.param)}>العودة إلى موضعك السابق</button>}
       </div>
       {modelOpen && <TilawaModels />}
@@ -142,9 +149,9 @@ export default function SmartTasmee({ scope, free }: { scope: TasmeeRange | null
         </select>
       </label>}
       {busy && <div className="flex flex-wrap items-center gap-3">
-        <span role="status">{v.mic === 'permission' ? 'انتظار إذن الميكروفون' : v.mic === 'stopping' ? 'جارٍ إنهاء التسميع' :
+        <span role="status">{v.mic === 'permission' ? 'انتظار إذن الميكروفون' : v.mic === 'stopping' ? 'توقّف الميكروفون. جارٍ إنهاء معالجة الصوت المحفوظ مؤقتًا.' :
           tracking === 'tracking' ? 'يتتبّع التلاوة' : tracking === 'uncertain' ? 'الموضع غير مؤكّد' : tracking === 'lost' ? 'انقطع التتبّع. يمكنك اختيار مقطع محدّد.' : 'يحدّد موضع التلاوة'}</span>
-        <time>{duration(v.ms)}</time><meter aria-label="مستوى صوت الميكروفون" min={0} max={1} value={v.level} />
+        <time aria-label="مدة الالتقاط" className="tabular-nums" dir="ltr">{duration(v.ms)}</time><meter aria-label="مستوى صوت الميكروفون" min={0} max={1} value={v.level} />
       </div>}
       {anchor && <>
         <div className="flex flex-wrap gap-2">
@@ -157,20 +164,21 @@ export default function SmartTasmee({ scope, free }: { scope: TasmeeRange | null
         {presentation === 'page' ? <Page anchor={anchor} mask={mask} /> : <Ayah anchor={anchor} mask={mask} />}
         {!busy && <button type="button" className={toolButton} onClick={() => reference.a === anchor.a ? reference.stop() : reference.play(anchor.a)}>{reference.a === anchor.a ? 'أوقف الاستماع' : 'استمع للتلاوة المرجعية'}</button>}
       </>}
+      {current && <p className="text-xs text-muted">الموضع الحالي محدّد برقم الكلمة. تشير الملاحظات المؤكدة إلى مواضع للتدريب في التقرير أدناه.</p>}
       {report && <RecitationReport report={report} />}
       {saveFailed && <p role="alert">تعذّر حفظ التقرير. يمكنك قراءته قبل مغادرة هذه الشاشة.</p>}
     </section>
   )
 }
 
-function Page({anchor, mask}: {anchor: Location; mask: VisualMask}) {
+const Page = memo(function Page({anchor, mask}: {anchor: Location; mask: VisualMask}) {
   const page = usePageState(pageOf(anchor.s, anchor.a))
   if (!page.d) return <p className="text-muted">{page.status === 'error' ? 'تعذّر تحميل نص الصفحة.' : 'جارٍ تحميل نص الصفحة…'}</p>
   if (!page.d.hafs) return <p>عرض التسميع يحتاج نص حفص المعتمد لهذه الصفحة.</p>
   return <div className="mp" data-tone="app"><MushafPage d={page.d} size={20} compact mask={mask} /></div>
-}
+})
 
-function Ayah({anchor, mask}: {anchor: Location; mask: VisualMask}) {
+const Ayah = memo(function Ayah({anchor, mask}: {anchor: Location; mask: VisualMask}) {
   const [result, setResult] = useState<{s:number; a:number; text:string}>()
   const {s,a} = anchor
   useEffect(() => {
@@ -188,4 +196,4 @@ function Ayah({anchor, mask}: {anchor: Location; mask: VisualMask}) {
       </span>{' '}</span>
     })}
   </p>
-}
+})

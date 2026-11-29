@@ -53,6 +53,7 @@ const PAGES: { id: Page; n: string; en: string; ar: string; note: string }[] = [
 ]
 
 const SCREENS: Record<ScreenId, () => ReactNode> = {
+  progress: JourneyMap,
   home: () => <HomeDashboard />,
   mushaf: () => <DigitalMushaf />,
   ayah: () => <AyahJourney />,

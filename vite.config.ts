@@ -29,6 +29,14 @@ react(),
       figmaMakeKitPlugin({ storiesGlob: '/src/**/*.stories.{ts,tsx,js,jsx}' }),
       figmaLinkedPackageSourcemaps(),
       muaalemDevBridge(),
+      {
+        name: 'release-azkar-content',
+        apply: 'build',
+        enforce: 'pre',
+        transform: (_, id) => id.split('\\').join('/').endsWith('/src/studio/next/azkar/hisn.json')
+          ? '{"source":{},"chapters":{},"items":[]}'
+          : undefined,
+      },
       offlineLearning(),
     ],
     resolve: {
@@ -65,7 +73,7 @@ function offlineLearning(): Plugin {
           /\.(?:css|js|woff2?)$/.test(name) &&
           !/(?:inference\.worker|capture-|muaalem|onnx|\/(?:DevLab|LegacyApp|NextPreview|MushafPreview|Studio)-)/i.test(name)
         )
-        const files = [...shellAssets, 'fonts/AmiriQuran-Regular.ttf', 'fonts/UthmanicHafs-V18.woff2', 'favicon.svg'].sort()
+        const files = [...shellAssets, 'fonts/AmiriQuran-Regular.ttf', 'fonts/UthmanicHafs-V18.woff2', 'fonts/IBMPlexSansArabic-Regular.woff2', 'fonts/IBMPlexSansArabic-Bold.woff2', 'favicon.svg'].sort()
         const source = fs.readFileSync(path.resolve(__dirname, 'src/offline-learning.js'), 'utf8')
         const hash = createHash('sha256').update(source).update(JSON.stringify(files))
         for (const name of files) if (!name.startsWith('assets/')) hash.update(fs.readFileSync(path.resolve(__dirname, 'public', name)))

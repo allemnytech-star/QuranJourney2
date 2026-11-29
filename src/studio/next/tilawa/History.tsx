@@ -42,7 +42,11 @@ export function RecitationReport({ report }: { report: Report }) {
   }
   return (
     <section className="space-y-2 rounded-[20px] bg-card p-4 ring-1 ring-line" data-smart-report>
-      <h3 className="font-semibold">تقرير التسميع</h3>
+      <h3 className="font-semibold">{report.capture?.problem ? 'تقرير جزئي للتسميع' : 'تقرير التسميع'}</h3>
+      {report.capture?.problem && <p className="rounded-xl bg-gold-soft p-2 text-sm" data-partial-capture>
+        توقّفت الجلسة قبل اكتمالها. عالج المحرك {toAr(Math.round(report.capture.processedMs / 1000))} ثانية من
+        {' '}{toAr(Math.round(report.capture.capturedMs / 1000))} ثانية ملتقطة. راجع النتائج المتاحة أو أعد المحاولة.
+      </p>}
       <p className="text-sm text-muted">{toAr(Math.round(report.ms / 1000))} ثانية · {variantName[report.model]} · {toAr(issueCount)} ملاحظة أكّدها المحرك</p>
       {report.selected && <p className="text-sm">النطاق المختار: {endpoint(report.selected.g0)} – {endpoint(report.selected.g1)}</p>}
       <p className="text-sm">{refs.length ? 'الآيات التي حدّدها المحرك: ' + refs.slice(0, 12).map(({s,a}) => surah(s).ar + ' ' + toAr(a)).join('، ') + (refs.length > 12 ? '…' : '') : 'لم يحدّد المحرك أي آية بثقة.'}</p>

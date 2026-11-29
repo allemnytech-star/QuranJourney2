@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { I } from '../kit'
 import { PAGES } from '../../lib/quran'
 import { MushafPage, PageError, PageNumber, PageSkeleton, PageText, SurahBanner, TOTAL_PAGES, bismillahFor, clampPage, juzName, parsePage, quranFont, surahName, toAr, useFocus, usePage, usePageState, type Go, type Marks, type MushafNav, type PageData } from './page'
-import { ACTS, ActionToast, TafsirPanel, ayahText, useAyahActions, type ActId, type AyahBookmarks } from './actions'
+import { ACTS, PRIMARY_ACTIONS, MoreAyahActions, ActionToast, TafsirPanel, ayahText, useAyahActions, type ActId, type AyahBookmarks, type AyahExtras } from './actions'
 import { NavPanel, type NavTab } from './nav'
 
 export type Mode = 'mushaf' | 'ayah' | 'flow'
@@ -79,9 +79,9 @@ export function Progress({ pg, w = 160 }: { pg: number; w?: number }) {
 
 /** Floating ayah action menu, anchored to the ayah that opened it. */
 /** Without `onAct` the menu is a static illustration (design-state boards); with it every action is live. */
-export function AyahMenu({ s, a, style, caret = 'bottom', onClose, onAct, label }: { s: number; a: number; style?: React.CSSProperties; caret?: 'bottom' | 'top'; onClose?: () => void; onAct?: (act: ActId) => void; label?: (act: ActId) => string }) {
+export function AyahMenu({ s, a, style, caret = 'bottom', onClose, onAct, label, more }: { s: number; a: number; style?: React.CSSProperties; caret?: 'bottom' | 'top'; onClose?: () => void; onAct?: (act: ActId) => void; label?: (act: ActId) => string; more?: boolean }) {
   return (
-    <div className="mp-glass absolute z-20 w-[330px] rounded-[22px] p-2.5 text-(--ui-ink)" style={style} role="menu" aria-label={`خيارات الآية ${a}`}>
+    <div className="mp-glass absolute z-20 w-[330px] rounded-[22px] p-2.5 text-(--ui-ink)" style={style} role={more ? 'group' : 'menu'} aria-label={`خيارات الآية ${a}`}>
       <div className="flex items-center justify-between px-2.5 pb-2 pt-1">
         <span className="text-[13px] font-semibold">{surahName(s)} · الآية {toAr(a)}</span>
         {onClose && (
@@ -90,9 +90,9 @@ export function AyahMenu({ s, a, style, caret = 'bottom', onClose, onAct, label 
           </button>
         )}
       </div>
-      <div className="grid grid-cols-7 gap-1">
-        {ACTS.map((x) => (
-          <button key={x.id} type="button" role="menuitem" onClick={onAct && (() => onAct(x.id))} aria-disabled={!onAct} title={onAct ? undefined : 'عرض توضيحي'} className="mp-press flex flex-col items-center gap-1 rounded-[14px] py-2 text-[11.5px] text-(--ui-ink)/80 hover:bg-(--ui-ink)/[.06]">
+      <div className={more ? "grid grid-cols-4 gap-1" : "grid grid-cols-7 gap-1"}>
+        {(more ? PRIMARY_ACTIONS : ACTS).map((x) => (
+          <button key={x.id} type="button" role={more ? undefined : 'menuitem'} onClick={onAct && (() => onAct(x.id))} aria-disabled={!onAct} title={onAct ? undefined : 'عرض توضيحي'} className="mp-press flex flex-col items-center gap-1 rounded-[14px] py-2 text-[11.5px] text-(--ui-ink)/80 hover:bg-(--ui-ink)/[.06]">
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-(--ui-ink)/[.05]">
               <I n={x.id === 'play' && label?.(x.id) === 'إيقاف' ? 'pause' : x.n} s={17} />
             </span>
@@ -100,6 +100,7 @@ export function AyahMenu({ s, a, style, caret = 'bottom', onClose, onAct, label 
           </button>
         ))}
       </div>
+      {more && onAct && <MoreAyahActions onAct={onAct} label={label} />}
       <span className={`absolute left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 bg-(--ui-card) ${caret === 'bottom' ? '-bottom-1.5' : '-top-1.5'}`} aria-hidden />
     </div>
   )
@@ -191,7 +192,7 @@ function Toggle({ l, on: init = false }: { l: string; on?: boolean }) {
  * every navigation out, so several frames can share one position. Page turns and
  * page input pass no focus, which clears any previous ayah focus.
  */
-export function DesktopReader({ nav: pos, onGo, tone, setTone, auto, onBack, onRecite, onMemorize, bookmarks }: { nav: MushafNav; onGo: Go; tone: Tone; setTone: (t: Tone) => void; auto?: boolean; onBack?: () => void; onRecite?: (s: number, a: number) => void; onMemorize?: (s: number, a: number) => void; bookmarks?: AyahBookmarks }) {
+export function DesktopReader({ nav: pos, onGo, tone, setTone, auto, onBack, onRecite, onMemorize, bookmarks, extras }: { nav: MushafNav; onGo: Go; tone: Tone; setTone: (t: Tone) => void; auto?: boolean; onBack?: () => void; onRecite?: (s: number, a: number) => void; onMemorize?: (s: number, a: number) => void; bookmarks?: AyahBookmarks; extras?: AyahExtras }) {
   const pg = pos.pg
   const page = usePageState(pg)
   const d = page.d
@@ -207,7 +208,7 @@ export function DesktopReader({ nav: pos, onGo, tone, setTone, auto, onBack, onR
   const [sel, setSel] = useState<{ s: number; a: number; x: number; y: number } | null>(null)
   const area = useRef<HTMLDivElement>(null)
   const flash = useFocus(area, d, pos.focus)
-  const acts = useAyahActions(onRecite, onMemorize, bookmarks)
+  const acts = useAyahActions(onRecite, onMemorize, bookmarks, extras)
   const first = pg <= 1
   const last = pg >= TOTAL_PAGES
   const go: Go = (n, f) => (onGo(clampPage(n), f), setSel(null), setNav(null))
@@ -248,7 +249,7 @@ export function DesktopReader({ nav: pos, onGo, tone, setTone, auto, onBack, onR
         {mode === 'ayah' && d && <AyahList d={d} size={size} sel={sel ?? (flash ? { s: Number(flash.split(':')[0]), a: Number(flash.split(':')[1]), x: 0, y: 0 } : null)} onPick={(s, a) => setSel(sel?.a === a && sel.s === s ? null : { s, a, x: 0, y: 0 })} onAct={(act, s, a) => acts.run(act, s, a, ayahText(d, s, a))} label={acts.label} />}
         {mode === 'flow' && d && <Flow pages={last ? [d] : [d, next]} size={size} marks={marks} onAyah={onAyah} />}
 
-        {sel && mode !== 'ayah' && <AyahMenu s={sel.s} a={sel.a} onClose={() => setSel(null)} onAct={(act) => acts.run(act, sel.s, sel.a, ayahText(d, sel.s, sel.a) || ayahText(next, sel.s, sel.a))} label={(act) => acts.label(act, sel.s, sel.a)} style={{ left: Math.max(12, Math.min(sel.x - 165, (area.current?.offsetWidth ?? 1200) - 342)), top: Math.max(8, sel.y - 128) }} />}
+        {sel && mode !== 'ayah' && <AyahMenu more={!!extras} s={sel.s} a={sel.a} onClose={() => setSel(null)} onAct={(act) => acts.run(act, sel.s, sel.a, ayahText(d, sel.s, sel.a) || ayahText(next, sel.s, sel.a))} label={(act) => acts.label(act, sel.s, sel.a)} style={{ left: Math.max(12, Math.min(sel.x - 165, (area.current?.offsetWidth ?? 1200) - 342)), top: Math.max(8, sel.y - 128) }} />}
       </div>
 
       {nav && (
@@ -262,8 +263,8 @@ export function DesktopReader({ nav: pos, onGo, tone, setTone, auto, onBack, onR
       )}
 
       {acts.tafsir && (
-        <div className="mp-glass absolute end-5 top-[76px] z-40 w-[420px] rounded-[26px] p-5" role="dialog" aria-label="التفسير">
-          <TafsirPanel s={acts.tafsir.s} a={acts.tafsir.a} onClose={acts.closeTafsir} />
+        <div className="mp-glass absolute end-5 top-[76px] z-40 max-h-[calc(100%-100px)] w-[420px] overflow-y-auto rounded-[26px] p-5" role="dialog" aria-label="التفسير">
+          <TafsirPanel key={acts.tafsir.s + ':' + acts.tafsir.a} extras={extras} noteOnly={acts.tafsir.noteOnly} s={acts.tafsir.s} a={acts.tafsir.a} onClose={acts.closeTafsir} />
         </div>
       )}
 

@@ -2,6 +2,8 @@
 
 **Quran Journey — احفظ بفهم، وثبّت بذكاء**
 
+See [Phase 4 production readiness](PRODUCTION_READINESS.md) for the controlled beta, current content permissions and release gates.
+
 The approved Next-generation screens are the Phase 1 production application at the root URL. The Design Studio still hosts its review surface at `#/design-studio/next`. See [Production migration](PRODUCTION_MIGRATION.md) for the rollout, data compatibility, Tasmee entry points and checks.
 
 Phase 3 adds local adaptive Hifz, spaced revision, full-page manual assessment and an offline learning shell to Production. See [Phase 3 learning and revision](INTELLIGENT_HIFZ.md) for behavior, validation and the fixed-layout source review.

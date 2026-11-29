@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Chrome, Head, Icon, toAr, useDevice, useProto } from '../core'
 import { loadMushaf, surah } from '../../../lib/quran'
-import { ALL_ITEMS, CHAPTERS, COLLECTIONS, GROUPS, QURAN_MATCH_AR, SOURCE, STATUS_AR, UNMATCHED_CONTEXT, collection, collectionsOf, countable, findItem, itemsOf, plainOf, searchKey, timeOfDay, type Collection, type HisnItem, type Item, type QuranItem, type Seg } from '../azkar/catalog'
+import { ALL_ITEMS, CHAPTERS, HISN_AVAILABLE, COLLECTIONS, GROUPS, QURAN_MATCH_AR, SOURCE, STATUS_AR, UNMATCHED_CONTEXT, collection, collectionsOf, countable, findItem, itemsOf, plainOf, searchKey, timeOfDay, type Collection, type HisnItem, type Item, type QuranItem, type Seg } from '../azkar/catalog'
 import { DAILY_IDS, azkar, azkarStorage, progressOf, todaySummary, useAzkar, type AState, type FontSize } from '../azkar/store'
 import { Confirm } from '../previewUi'
 
@@ -154,6 +154,7 @@ export function AzkarHome() {
       <Icon name="clock" size={15} className="text-muted" />آخر ما فتحته: <b className="font-semibold">{last.ar}</b>
     </button>
   )
+  if (!HISN_AVAILABLE) return <AzkarUnavailable />
   const sourceNote = <SourceNote />
   if (desk)
     return (
@@ -184,6 +185,16 @@ export function AzkarHome() {
   )
 }
 
+function AzkarUnavailable() {
+  const { go } = useProto()
+  return <Chrome><div className="mx-auto max-w-xl space-y-4 p-5">
+    <Head title="أذكاري" />
+    <p className="text-sm text-muted">مجموعة حصن المسلم غير متاحة في هذه النسخة إلى حين تأكيد إذن الناشر. بيانات العدّاد والمفضّلة السابقة محفوظة على الجهاز.</p>
+    <button type="button" onClick={() => go('azkar-list', 'quran-duas')} className="press min-h-11 rounded-full bg-gold-soft px-4 text-sm font-semibold">أدعية قرآنية</button>
+    <a href="https://risala.prh.gov.sa/ar/content/51" className="block w-fit text-sm underline" rel="noreferrer">حصن المسلم عند الناشر</a>
+  </div></Chrome>
+}
+
 function SourceNote() {
   const s = azkarStorage()
   return (
@@ -207,8 +218,9 @@ export function AzkarList() {
   const view = param === 'favorites' ? 'favorites' : param.startsWith('search:') ? 'search' : 'collection'
   const col = view === 'collection' ? collection(param) ?? collection(timeOfDay())! : undefined
   useEffect(() => {
-    if (col) azkar.visit(col.id)
+    if (col && HISN_AVAILABLE) azkar.visit(col.id)
   }, [col?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!HISN_AVAILABLE && col?.id !== 'quran-duas') return <AzkarUnavailable />
   const toolbar = <Toolbar st={st} col={col} />
   const body =
     view === 'search' ? <SearchView initial={param.slice(7)} /> : view === 'favorites' ? <Favorites st={st} /> : <CollectionView key={col!.id} col={col!} st={st} jump={jump} />
